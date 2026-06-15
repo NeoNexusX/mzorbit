@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mzorbit-agent"
+version = "0.1.0"
+description = "Agent layer for MassFlow — ToolResult schema, chemical/biological annotation, imzML bridge tools, end-to-end workflow, and MCP server."
+readme = "README.md"
+requires-python = ">=3.12"
+
+dependencies = [
+    "massflow",
+    "numpy>=1.26.0",
+]
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=1.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.1",
+]
+
+[project.scripts]
+mzorbit-mcp-server = "mzorbit_agent.mcp_server.server:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv.sources]
+massflow = { workspace = true }
