@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mzorbit-agent"
+name = "mzorbit"
 version = "0.1.0"
 description = "Agent layer for MassFlow — ToolResult schema, chemical/biological annotation, imzML bridge tools, end-to-end workflow, and MCP server."
 readme = "README.md"
@@ -25,7 +25,7 @@ dev = [
 ]
 
 [project.scripts]
-mzorbit-mcp-server = "mzorbit_agent.mcp_server.server:main"
+mzorbit-mcp-server = "mzorbit.interfaces.mcp.server:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

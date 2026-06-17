@@ -1,13 +1,13 @@
-from mzorbit_agent.chemical.schema import (
-    ChemicalAnnotationRecord,
-    ChemicalAnnotationValidationError,
+from mzorbit.core.chemistry.schema import (
     build_chemical_annotation_context,
+    build_chemical_annotation_record,
     build_chemical_annotation_template,
 )
+from mzorbit.models.chemical import ChemicalAnnotationValidationError
 
 
 def test_chemical_annotation_record_builds_from_mapping() -> None:
-    record = ChemicalAnnotationRecord.from_mapping(
+    record = build_chemical_annotation_record(
         {
             "mz": 760.585,
             "intensity": 12345.0,
@@ -39,7 +39,7 @@ def test_chemical_annotation_record_builds_from_mapping() -> None:
 
 
 def test_chemical_annotation_context_summarizes_top_hits() -> None:
-    record = ChemicalAnnotationRecord.from_mapping(
+    record = build_chemical_annotation_record(
         {
             "mz": 184.0733,
             "candidates": [
@@ -62,7 +62,7 @@ def test_chemical_annotation_context_summarizes_top_hits() -> None:
 
 def test_chemical_annotation_record_rejects_invalid_candidate() -> None:
     try:
-        ChemicalAnnotationRecord.from_mapping(
+        build_chemical_annotation_record(
             {
                 "mz": 500.0,
                 "candidates": [

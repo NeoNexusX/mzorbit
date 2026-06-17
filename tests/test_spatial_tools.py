@@ -1,6 +1,6 @@
 import math
 
-from mzorbit_agent.tools.spatial import rasterize_coordinate_values, summarize_raster
+from mzorbit.tools.spatial import rasterize_coordinate_values, summarize_raster
 
 
 def test_rasterize_coordinate_values_builds_expected_image() -> None:

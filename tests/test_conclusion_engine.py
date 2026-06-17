@@ -1,4 +1,4 @@
-from mzorbit_agent.reasoning.conclusion import build_integrated_conclusion
+from mzorbit.core.reasoning.conclusion import build_integrated_conclusion
 
 
 def test_build_integrated_conclusion_with_biological_and_chemical_evidence() -> None:
@@ -6,13 +6,16 @@ def test_build_integrated_conclusion_with_biological_and_chemical_evidence() -> 
         biological_context={
             "provided": True,
             "sample": {
-                "species": "Homo sapiens",
-                "organ": "liver",
+                "organism": "Homo sapiens",
+                "organism_part": "liver",
                 "condition": "tumor",
                 "tissue_region": "segment-4",
                 "sample_type": "tissue",
             },
-            "experiment": {"ion_mode": "positive"},
+        },
+        instrument_context={
+            "provided": True,
+            "experiment": {"polarity": "positive"},
         },
         chemical_context={
             "provided": True,

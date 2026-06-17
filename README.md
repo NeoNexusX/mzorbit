@@ -1,4 +1,4 @@
-# mzorbit-agent
+# mzorbit
 
 The agent layer for [MassFlow](../). It packages everything an LLM agent needs to drive MassFlow:
 
@@ -10,10 +10,10 @@ The agent layer for [MassFlow](../). It packages everything an LLM agent needs t
 
 ## Relationship to massflow
 
-`mzorbit-agent` **depends on** `massflow`. The core `massflow` package is a pure MSI framework and is unaware of the agent layer; this package builds on top of it for data loading and preprocessing.
+`mzorbit` **depends on** `massflow`. The core `massflow` package is a pure MSI framework and is unaware of the agent layer; this package builds on top of it for data loading and preprocessing.
 
 ```
-mzorbit-agent  ──depends on──▶  massflow (core MSI framework)
+mzorbit  ──depends on──▶  massflow (core MSI framework)
 ```
 
 Both packages are co-managed as a **uv workspace** rooted at the repo root.
@@ -24,20 +24,21 @@ Both packages are co-managed as a **uv workspace** rooted at the repo root.
 
 ```
 mzorbit/
-├── src/mzorbit_agent/
-│   ├── schemas.py           # ToolResult envelope
-│   ├── runtime_config.py    # massflow.toml loader (MassFlowRuntimeConfig)
-│   ├── biological/          # BiologicalMetadata schema + validation
-│   ├── chemical/            # Chemical library loader + annotation engine
-│   ├── reasoning/           # Evidence aggregation + conclusion engine
-│   ├── tools/               # Agent-callable tool functions
-│   │   ├── qc.py            # load_imzml, dataset_qc_summary
+├── src/mzorbit/
+│   ├── catalog.py           # Single source of truth for tool contracts
+│   ├── config.py            # massflow.toml loader
+│   ├── models/              # ToolResult and metadata/chemical DTOs
+│   ├── core/                # Pure logic; no MassFlow imports or file IO
+│   ├── data/                # MassFlow/file/image IO adapters
+│   ├── tools/               # Thin atomic tool functions
+│   │   ├── load.py          # load_imzml
+│   │   ├── qc.py            # dataset_qc_summary
 │   │   ├── preprocess.py    # run_preprocessing
 │   │   ├── spatial.py       # build_spatial_preview
 │   │   ├── mask.py          # apply_spatial_png_mask
-│   │   └── recommender.py   # recommend_preprocessing_plan
-│   ├── workflow/            # End-to-end pipeline + validation
-│   └── mcp_server/          # FastMCP server + tool registry
+│   │   └── recommend.py     # recommend_preprocessing_plan
+│   ├── workflows/           # End-to-end pipeline + validation
+│   └── interfaces/          # CLI, MCP server, diagnostics
 ├── tests/
 └── pyproject.toml
 ```
@@ -69,8 +70,8 @@ uv sync --extra mcp   # add MCP server support
 ### 3. Run tests
 
 ```bash
-uv run --package mzorbit-agent pytest mzorbit/tests/
-uv run --package mzorbit-agent pytest mzorbit/tests/ -v
+uv run --package mzorbit pytest mzorbit/tests/
+uv run --package mzorbit pytest mzorbit/tests/ -v
 ```
 
 ---
@@ -86,9 +87,10 @@ Claude Code / OpenCode / Codex
        │  MCP protocol (stdio)
        ▼
 mzorbit-mcp-server  (FastMCP)
-       │  registers 8 tools
+       │  registers catalog-defined tools
        ▼
- load_imzml → dataset_qc_summary → recommend_preprocessing_plan
+ ensure_dataset_metadata → save_dataset_metadata
+ → load_imzml → dataset_qc_summary → recommend_preprocessing_plan
  → run_preprocessing → build_spatial_preview → apply_spatial_png_mask
  → analyze_imzml_end_to_end → validate_integrated_conclusion
        │
@@ -130,7 +132,7 @@ uv run mzorbit-mcp-server --print-claude-config
   "mcpServers": {
     "massflow": {
       "command": "/absolute/path/to/.venv/bin/python",
-      "args": ["-m", "mzorbit_agent.mcp_server.server"]
+      "args": ["-m", "mzorbit.interfaces.mcp.server"]
     }
   }
 }
@@ -153,7 +155,7 @@ Project-level config file: **`opencode.json`** at the repo root.
     "massflow": {
       "type": "local",
       "command": "/absolute/path/to/.venv/bin/python",
-      "args": ["-m", "mzorbit_agent.mcp_server.server"]
+      "args": ["-m", "mzorbit.interfaces.mcp.server"]
     }
   }
 }
@@ -172,7 +174,7 @@ Project-level config file: **`codex.json`** at the repo root.
   "mcpServers": {
     "massflow": {
       "command": "/absolute/path/to/.venv/bin/python",
-      "args": ["-m", "mzorbit_agent.mcp_server.server"]
+      "args": ["-m", "mzorbit.interfaces.mcp.server"]
     }
   }
 }
@@ -208,6 +210,8 @@ uv run mzorbit-mcp-server --transport streamable-http --host 127.0.0.1 --port 80
 
 | Tool | Description |
 |---|---|
+| `ensure_dataset_metadata` | Inspect sidecar and imzML metadata, report missing user fields |
+| `save_dataset_metadata` | Validate and persist biological/user instrument metadata sidecars |
 | `load_imzml` | Read .imzML header, coordinate index, and optional biological metadata |
 | `dataset_qc_summary` | Sample spectra and return TIC, SNR, peak count QC metrics |
 | `recommend_preprocessing_plan` | Derive a preprocessing plan from QC evidence |
@@ -277,7 +281,7 @@ Metadata must use the **grouped JSON schema** (flat/legacy schemas are rejected)
 Get a blank template:
 
 ```python
-from mzorbit_agent.biological.schema import build_biological_metadata_template
+from mzorbit.core.biology import build_biological_metadata_template
 import json
 print(json.dumps(build_biological_metadata_template(), indent=2))
 ```

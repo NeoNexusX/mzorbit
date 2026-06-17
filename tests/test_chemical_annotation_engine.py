@@ -1,11 +1,9 @@
 from pathlib import Path
 
-from mzorbit_agent.chemical.annotation_engine import annotate_mz_values, annotate_single_mz
-from mzorbit_agent.chemical.db_loader import (
-    ChemicalLibraryValidationError,
-    load_chemical_library_table,
-    summarize_chemical_library,
-)
+from mzorbit.core.chemistry.annotation import annotate_mz_values, annotate_single_mz
+from mzorbit.core.chemistry.library import summarize_chemical_library
+from mzorbit.data.chemical import load_chemical_library_table
+from mzorbit.models.chemical import ChemicalLibraryValidationError
 
 
 def test_load_chemical_library_table_from_csv(tmp_path: Path) -> None:

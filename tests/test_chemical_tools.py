@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from mzorbit_agent.chemical.tools import annotate_mz_with_local_library
+from mzorbit.tools.chemical import annotate_mz_with_local_library
 
 
 def test_annotate_mz_with_local_library_directory(tmp_path: Path) -> None:

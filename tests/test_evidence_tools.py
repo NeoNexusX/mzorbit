@@ -1,4 +1,4 @@
-from mzorbit_agent.reasoning.evidence import build_statistical_evidence, build_unified_evidence
+from mzorbit.core.reasoning.evidence import build_statistical_evidence, build_unified_evidence
 
 
 def test_build_statistical_evidence_marks_auxiliary_role() -> None:
@@ -26,7 +26,7 @@ def test_build_statistical_evidence_marks_auxiliary_role() -> None:
 
 def test_build_unified_evidence_tracks_primary_and_auxiliary_sources() -> None:
     evidence = build_unified_evidence(
-        biological_context={"provided": True, "sample": {"organ": "liver"}},
+        biological_context={"provided": True, "sample": {"organism_part": "liver"}},
         chemical_context={"provided": False, "top_hits": []},
         statistical_evidence={"provided": True, "role": "auxiliary", "risk_flags": []},
     )

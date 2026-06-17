@@ -1,4 +1,4 @@
-from mzorbit_agent.workflow.validation import (
+from mzorbit.workflows.validate import (
     build_comparison_summary,
     build_legacy_statistical_baseline,
     build_validation_checks,

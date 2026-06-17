@@ -1,8 +1,8 @@
-from mzorbit_agent.tools.recommender import _build_recommendation_plan
+from mzorbit.core.reasoning.recommender import build_recommendation_plan
 
 
 def test_build_recommendation_plan_recommends_noise_and_baseline() -> None:
-    plan = _build_recommendation_plan(
+    plan = build_recommendation_plan(
         dataset_summary={"occupancy": {"occupancy_ratio": 0.8}},
         qc_metrics={
             "tic_summary": {"cv": 0.3},
@@ -19,7 +19,7 @@ def test_build_recommendation_plan_recommends_noise_and_baseline() -> None:
 
 
 def test_build_recommendation_plan_falls_back_to_default_chain() -> None:
-    plan = _build_recommendation_plan(
+    plan = build_recommendation_plan(
         dataset_summary={"occupancy": {"occupancy_ratio": 0.8}},
         qc_metrics={
             "tic_summary": {"cv": 0.05},
