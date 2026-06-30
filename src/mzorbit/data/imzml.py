@@ -101,35 +101,27 @@ def build_occupancy_summary(
     height = int(meta.max_count_of_pixels_y) if meta.max_count_of_pixels_y else 0
     expected_pixels = width * height if width and height else None
 
+    def result(occupied_pixels: int | None) -> dict[str, float | int | None]:
+        ratio = None
+        if occupied_pixels is not None and expected_pixels:
+            ratio = float(occupied_pixels / expected_pixels)
+        return {
+            "expected_pixels": expected_pixels,
+            "occupied_pixels": occupied_pixels,
+            "occupancy_ratio": ratio,
+        }
+
     try:
         data_manager.create_ms_meta_mask()
     except Exception as exc:  # pylint: disable=broad-except
         warnings.append(f"Failed to build occupancy mask: {exc}")
-        return {
-            "expected_pixels": expected_pixels,
-            "occupied_pixels": None,
-            "occupancy_ratio": None,
-        }
+        return result(None)
 
-    mask = meta.mask
-    if mask is None:
+    if meta.mask is None:
         warnings.append("Occupancy mask was not generated.")
-        return {
-            "expected_pixels": expected_pixels,
-            "occupied_pixels": None,
-            "occupancy_ratio": None,
-        }
+        return result(None)
 
-    occupied_pixels = int(np.sum(mask))
-    occupancy_ratio = None
-    if expected_pixels:
-        occupancy_ratio = float(occupied_pixels / expected_pixels)
-
-    return {
-        "expected_pixels": expected_pixels,
-        "occupied_pixels": occupied_pixels,
-        "occupancy_ratio": occupancy_ratio,
-    }
+    return result(int(np.sum(meta.mask)))
 
 
 def sample_qc_rows(
