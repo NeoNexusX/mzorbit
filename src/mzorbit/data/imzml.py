@@ -1,14 +1,39 @@
 from __future__ import annotations
 
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 import numpy as np
 
 from massflow.data_manager import MSDataManagerImzML
 from massflow.preprocess.helper.est_noise_helper import estimator as estimate_noise
+from massflow.tools.infer_spectrum_type import resolve_spectrum_type
 
-from mzorbit.core.qc import extract_top_peaks
-from mzorbit.core.stats import build_even_sample_indices, summarize_coordinates
+from mzorbit.features.qc.core import build_even_sample_indices, extract_top_peaks, summarize_coordinates
+
+
+@contextmanager
+def open_imzml_dataset(
+    imzml_path: str,
+    *,
+    max_threads: int = 8,
+    target_locs: tuple[tuple[int, int], tuple[int, int]] | None = None,
+    load_head: bool = True,
+) -> Iterator[MSDataManagerImzML]:
+    """Open an imzML dataset and yield a ready-to-query MassFlow data manager.
+
+    This is the single entry point through which mzorbit instantiates
+    ``MSDataManagerImzML``; tool functions go through here so they never import
+    MassFlow directly. By default the dataset header is loaded before yielding.
+    """
+    with MSDataManagerImzML(
+        filepath=imzml_path,
+        max_threads=max_threads,
+        target_locs=target_locs,
+    ) as data_manager:
+        if load_head:
+            data_manager.load_head_data()
+        yield data_manager
 
 META_FIELDS = (
     "name",
@@ -25,25 +50,19 @@ META_FIELDS = (
     "max_count_of_pixels_y",
     "spectrum_count_num",
 )
-
-
-def open_imzml_data_manager(
-    imzml_path: str,
-    *,
-    target_locs: tuple[tuple[int, int], tuple[int, int]] | None = None,
-    max_threads: int = 8,
-) -> MSDataManagerImzML:
-    return MSDataManagerImzML(
-        filepath=imzml_path,
-        target_locs=target_locs,
-        max_threads=max_threads,
-    )
+"""Fields read from the imzML metadata section during data ingestion."""
 
 
 def build_dataset_summary(
     data_manager: MSDataManagerImzML,
     warnings: list[str],
 ) -> dict[str, Any]:
+    """Extract a high-level summary of an imzML dataset.
+
+    Returns a dict with metadata fields, spatial coordinate range, length of the
+    shared m/z axis, and pixel occupancy stats.  This is the first thing every
+    tool calls after loading a dataset — it's the "identity card" of the imzML.
+    """
     meta = data_manager.ms.meta
     coordinates = summarize_coordinates(
         (int(spectrum.x), int(spectrum.y), int(spectrum.z)) for spectrum in data_manager.ms
@@ -71,6 +90,12 @@ def build_occupancy_summary(
     data_manager: MSDataManagerImzML,
     warnings: list[str],
 ) -> dict[str, float | int | None]:
+    """Compute pixel occupancy: how many grid positions actually hold a spectrum.
+
+    MassFlow builds a binary mask (1 = pixel present, 0 = empty).  This returns
+    expected, occupied, and ratio.  If the mask cannot be built the occupied
+    fields are None.
+    """
     meta = data_manager.ms.meta
     width = int(meta.max_count_of_pixels_x) if meta.max_count_of_pixels_x else 0
     height = int(meta.max_count_of_pixels_y) if meta.max_count_of_pixels_y else 0
@@ -115,6 +140,12 @@ def sample_qc_rows(
     top_peak_limit: int,
     warnings: list[str],
 ) -> list[dict[str, Any]]:
+    """Draw evenly-distributed sample spectra and extract per-spectrum QC metrics.
+
+    Samples spectra across the entire dataset (not just the first N), extracts
+    TIC, base peak, SNR, m/z range, and top-N peaks, then immediately clears
+    each spectrum from memory to avoid blowing up RAM on large datasets.
+    """
     indices = build_even_sample_indices(len(data_manager.ms), sample_size)
     sample_rows: list[dict[str, Any]] = []
 
@@ -157,6 +188,12 @@ def safe_snr(
     warnings: list[str],
     sample_index: int,
 ) -> float | None:
+    """Calculate SNR with exception and non-finite guarding.
+
+    Individual spectra can have pathological data (all zeros, empty arrays,
+    etc.); this wraps the core SNR calculation so one bad spectrum doesn't
+    crash the entire QC sampling pass.
+    """
     try:
         snr_value = calculate_snr(spectrum, method=noise_method)
     except Exception as exc:  # pylint: disable=broad-except
@@ -184,12 +221,6 @@ def calculate_snr(spectrum: Any, *, method: str = "sd") -> float:
 
     noise = float(np.mean(finite_noise))
     return float(signal_level / noise) if noise > 0 else float("inf")
-
-
-def infer_spectrum_mode(data_manager: Any) -> str:
-    from massflow.tools.infer_spectrum_type import resolve_spectrum_type
-
-    return resolve_spectrum_type(data_manager)
 
 
 def extract_instrument_from_imzml(
@@ -236,11 +267,17 @@ def _resolve_spectrum_mode(
     allow_inference: bool,
     warnings: list[str],
 ) -> tuple[str | None, str]:
+    """Determine spectrum mode (profile/centroid) and its provenance.
+
+    When allow_inference is True and the imzML flags are ambiguous, delegates
+    to massflow's spectrum-type inference.  Returns (mode, provenance) where
+    provenance is "imzml" or "inferred".
+    """
     if not allow_inference:
         return _spectrum_mode_from_flags(meta), "imzml"
 
     try:
-        spectrum_mode = infer_spectrum_mode(data_manager)
+        spectrum_mode = resolve_spectrum_type(data_manager)
     except Exception as exc:  # pylint: disable=broad-except
         warnings.append(f"Could not resolve spectrum type from imzML: {exc}")
         return _spectrum_mode_from_flags(meta), "imzml"
@@ -250,6 +287,12 @@ def _resolve_spectrum_mode(
 
 
 def _spectrum_mode_from_flags(meta: Any) -> str | None:
+    """Read spectrum mode from unambiguous imzML flags.
+
+    Returns "profile" when only profile_spectrum is True, "centroid" when only
+    centroid_spectrum is True, or None when the flags are missing or
+    contradictory.
+    """
     profile = getattr(meta, "profile_spectrum", None)
     centroid = getattr(meta, "centroid_spectrum", None)
     if profile is True and centroid is None:
@@ -260,12 +303,14 @@ def _spectrum_mode_from_flags(meta: Any) -> str | None:
 
 
 def _flags_decisive(meta: Any) -> bool:
+    """True when the imzML flags unambiguously declare exactly one spectrum mode."""
     profile = getattr(meta, "profile_spectrum", None)
     centroid = getattr(meta, "centroid_spectrum", None)
     return (profile is True and centroid is None) or (profile is None and centroid is True)
 
 
 def _to_float(value: Any) -> float | None:
+    """Safely coerce a value to float, returning None on failure or empty input."""
     if value is None or value == "":
         return None
     try:

@@ -5,7 +5,7 @@ The agent layer for [MassFlow](../). It packages everything an LLM agent needs t
 - **`ToolResult`** — the standard result envelope returned by every tool.
 - **Biological / chemical annotation** — metadata schemas, a local chemical library loader, and an adduct-aware m/z annotation engine.
 - **Evidence & conclusion** — aggregate QC, biological, and chemical evidence into an integrated, conservative conclusion.
-- **imzML bridge tools** — `load_imzml`, `dataset_qc_summary`, `run_preprocessing`, `build_spatial_preview`, `apply_spatial_png_mask`, the end-to-end `analyze_imzml_end_to_end` workflow, and validation.
+- **imzML bridge tools** — `load_imzml`, `run_preprocessing`, `build_spatial_preview`, `apply_spatial_png_mask`, and the end-to-end `analyze_imzml_end_to_end` workflow.
 - **MCP server** — exposes the stable tools over the Model Context Protocol so MCP clients (Claude Code, Cursor, …) can call them.
 
 ## Relationship to massflow
@@ -22,23 +22,31 @@ Both packages are co-managed as a **uv workspace** rooted at the repo root.
 
 ## Project structure
 
+The code is organized **feature-first**: each domain lives in one directory
+under `features/`, holding its own `core` (pure logic), `data` (IO), `models`
+(DTOs), and `tools` (agent-facing functions). Only the shared adapter
+`data/imzml.py` and `features/preprocess/data.py` import MassFlow.
+
 ```
 mzorbit/
 ├── src/mzorbit/
-│   ├── catalog.py           # Single source of truth for tool contracts
-│   ├── config.py            # massflow.toml loader
-│   ├── models/              # ToolResult and metadata/chemical DTOs
-│   ├── core/                # Pure logic; no MassFlow imports or file IO
-│   ├── data/                # MassFlow/file/image IO adapters
-│   ├── tools/               # Thin atomic tool functions
-│   │   ├── load.py          # load_imzml
-│   │   ├── qc.py            # dataset_qc_summary
-│   │   ├── preprocess.py    # run_preprocessing
-│   │   ├── spatial.py       # build_spatial_preview
-│   │   ├── mask.py          # apply_spatial_png_mask
-│   │   └── recommend.py     # recommend_preprocessing_plan
-│   ├── workflows/           # End-to-end pipeline + validation
-│   └── interfaces/          # CLI, MCP server, diagnostics
+│   ├── catalog.py              # Single source of truth for tool contracts
+│   ├── config.py               # massflow.toml loader
+│   ├── data/                   # Shared IO adapters
+│   │   ├── artifacts.py        # JSON-safe result writing
+│   │   └── imzml.py            # open_imzml_dataset + MassFlow data adapter
+│   ├── models/result.py        # ToolResult result envelope
+│   ├── features/               # One directory per domain (core/data/models/tools)
+│   │   ├── metadata/           # ensure_dataset_metadata, save_dataset_metadata
+│   │   ├── load/               # load_imzml
+│   │   ├── qc/                 # dataset_qc_summary (internal)
+│   │   ├── preprocess/         # run_preprocessing
+│   │   ├── spatial/            # build_spatial_preview
+│   │   ├── mask/               # apply_spatial_png_mask
+│   │   ├── chemical/           # local library loader + m/z annotation engine
+│   │   └── reasoning/          # evidence, conclusion, recommender (internal)
+│   ├── workflows/              # End-to-end pipeline (analyze) + validation
+│   └── interfaces/             # MCP server, argument parsing
 ├── tests/
 └── pyproject.toml
 ```
@@ -90,9 +98,8 @@ mzorbit-mcp-server  (FastMCP)
        │  registers catalog-defined tools
        ▼
  ensure_dataset_metadata → save_dataset_metadata
- → load_imzml → dataset_qc_summary → recommend_preprocessing_plan
- → run_preprocessing → build_spatial_preview → apply_spatial_png_mask
- → analyze_imzml_end_to_end → validate_integrated_conclusion
+ → load_imzml → run_preprocessing → build_spatial_preview
+ → apply_spatial_png_mask → analyze_imzml_end_to_end
        │
        ▼
    massflow core  (data loading, preprocessing)
@@ -102,8 +109,8 @@ The end-to-end tool (`analyze_imzml_end_to_end`) runs all stages in sequence:
 
 ```
 1. load_imzml              ← read .imzML header + coordinate index
-2. dataset_qc_summary      ← sample spectra, compute TIC / SNR / peak counts
-3. recommend_preprocess    ← derive preprocessing plan from QC evidence
+2. dataset_qc_summary      ← sample spectra, compute TIC / SNR / peak counts (internal)
+3. recommend_preprocess    ← derive preprocessing plan from QC evidence (internal)
 4. run_preprocessing       ← execute pipeline, write processed .imzML
 5. annotate_mz             ← match top m/z values against local chemical library
 6. build_integrated_conclusion  ← unify evidence → verdict + confidence
@@ -213,13 +220,10 @@ uv run mzorbit-mcp-server --transport streamable-http --host 127.0.0.1 --port 80
 | `ensure_dataset_metadata` | Inspect sidecar and imzML metadata, report missing user fields |
 | `save_dataset_metadata` | Validate and persist biological/user instrument metadata sidecars |
 | `load_imzml` | Read .imzML header, coordinate index, and optional biological metadata |
-| `dataset_qc_summary` | Sample spectra and return TIC, SNR, peak count QC metrics |
-| `recommend_preprocessing_plan` | Derive a preprocessing plan from QC evidence |
 | `run_preprocessing` | Execute the preprocessing pipeline, write processed .imzML |
 | `build_spatial_preview` | Generate TIC and base-peak spatial PNG images |
 | `apply_spatial_png_mask` | Apply a PNG mask to filter imzML pixel coordinates |
 | `analyze_imzml_end_to_end` | Full workflow: load → QC → preprocess → annotate → conclude |
-| `validate_integrated_conclusion` | Compare integrated conclusion against a statistical baseline |
 
 ### Runtime configuration (optional)
 
@@ -281,7 +285,7 @@ Metadata must use the **grouped JSON schema** (flat/legacy schemas are rejected)
 Get a blank template:
 
 ```python
-from mzorbit.core.biology import build_biological_metadata_template
+from mzorbit.features.metadata.biological import build_biological_metadata_template
 import json
 print(json.dumps(build_biological_metadata_template(), indent=2))
 ```

@@ -24,11 +24,10 @@ def parse_interface_arguments(spec: ToolSpec, kwargs: dict[str, Any]) -> dict[st
                 f"{param.name} must be {expected_type.__name__} or a JSON string "
                 f"decoding to {expected_type.__name__}, got {type(value).__name__}."
             )
-        parsed[param.name] = _parse_json_argument(
-            value,
-            expected_type=expected_type,
-            argument_name=param.name,
-        )
+        parsed[param.name] = _parse_json_argument(value,
+                                                  expected_type=expected_type,
+                                                  argument_name=param.name,
+                                                  )
     return parsed
 
 

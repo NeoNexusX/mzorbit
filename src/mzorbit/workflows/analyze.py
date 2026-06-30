@@ -4,14 +4,14 @@ from pathlib import Path
 from typing import Any
 
 from mzorbit.data.artifacts import ensure_directory, write_result_json
-from mzorbit.tools.chemical import annotate_mz_with_local_library
-from mzorbit.core.reasoning.conclusion import build_integrated_conclusion
-from mzorbit.core.reasoning.evidence import build_unified_evidence
+from mzorbit.features.chemical.tools import annotate_mz_with_local_library
+from mzorbit.features.reasoning.conclusion import build_integrated_conclusion
+from mzorbit.features.reasoning.evidence import build_unified_evidence
 from mzorbit.models.result import ToolResult
-from mzorbit.tools.load import load_imzml
-from mzorbit.tools.preprocess import run_preprocessing
-from mzorbit.tools.qc import dataset_qc_summary
-from mzorbit.tools.recommend import recommend_preprocessing_plan
+from mzorbit.features.load.tools import load_imzml
+from mzorbit.features.preprocess.tools import run_preprocessing
+from mzorbit.features.qc.tools import dataset_qc_summary
+from mzorbit.features.reasoning.tools import recommend_preprocessing_plan
 
 
 def analyze_imzml_end_to_end(
@@ -19,9 +19,7 @@ def analyze_imzml_end_to_end(
     *,
     run_preprocessing_first: bool = True,
     preprocessing_operations: list[dict[str, Any]] | None = None,
-    biological_metadata: dict[str, Any] | None = None,
-    biological_metadata_json: str | None = None,
-    biological_metadata_path: str | None = None,
+    metadata: dict[str, Any] | str | None = None,
     chemical_library_dir: str | None = None,
     chemical_source_name: str = "auto",
     chemical_ion_mode: str | None = None,
@@ -37,9 +35,7 @@ def analyze_imzml_end_to_end(
 
     load_result = load_imzml(
         imzml_path,
-        biological_metadata=biological_metadata,
-        biological_metadata_json=biological_metadata_json,
-        biological_metadata_path=biological_metadata_path,
+        metadata=metadata,
         output_dir=str(output_root / "load"),
     )
     if not load_result.ok:
@@ -53,9 +49,7 @@ def analyze_imzml_end_to_end(
 
     qc_result = dataset_qc_summary(
         imzml_path,
-        biological_metadata=biological_metadata,
-        biological_metadata_json=biological_metadata_json,
-        biological_metadata_path=biological_metadata_path,
+        metadata=metadata,
         output_dir=str(output_root / "qc"),
     )
     if not qc_result.ok:
@@ -83,9 +77,7 @@ def analyze_imzml_end_to_end(
     preprocess_result: ToolResult | None = None
     preprocessing_recommendation_result = recommend_preprocessing_plan(
         imzml_path,
-        biological_metadata=biological_metadata,
-        biological_metadata_json=biological_metadata_json,
-        biological_metadata_path=biological_metadata_path,
+        metadata=metadata,
         output_dir=str(output_root / "preprocess_recommendation"),
     )
     warnings.extend(preprocessing_recommendation_result.warnings)
@@ -226,8 +218,8 @@ def _resolve_chemical_library_dir(explicit_dir: str | None) -> str | None:
 
 def _infer_ion_mode(instrument_context: dict[str, Any] | None) -> str:
     if instrument_context:
-        experiment = instrument_context.get("experiment") or {}
-        ion_mode = experiment.get("polarity")
+        instrument_user = instrument_context.get("user") or {}
+        ion_mode = instrument_user.get("polarity")
         if isinstance(ion_mode, str) and ion_mode.strip().lower() in {"positive", "negative"}:
             return ion_mode.strip().lower()
     return "positive"

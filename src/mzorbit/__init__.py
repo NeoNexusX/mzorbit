@@ -13,6 +13,7 @@ from mzorbit.models import (
     ChemicalLibraryEntry,
     ChemicalLibraryValidationError,
     InstrumentMetadata,
+    InstrumentMetadataValidationError,
     ToolResult,
 )
 
@@ -33,5 +34,6 @@ __all__ = [
     "ChemicalLibraryEntry",
     "ChemicalLibraryValidationError",
     "InstrumentMetadata",
+    "InstrumentMetadataValidationError",
     "ToolResult",
 ]

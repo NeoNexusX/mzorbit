@@ -1,17 +1,20 @@
 """Pure data models used by mzorbit."""
 
-from mzorbit.models.metadata import (
+from mzorbit.features.metadata.models import (
     BIOLOGICAL_METADATA_SCHEMA_VERSION,
-    INSTRUMENT_METADATA_SCHEMA_VERSION,
     REQUIRED_BIOLOGICAL_FIELDS,
     BiologicalFileBinding,
     BiologicalMetadata,
     BiologicalMetadataValidationError,
-    DatasetMetadata,
-    InstrumentMetadata,
 )
+from mzorbit.features.metadata.models import (
+    INSTRUMENT_METADATA_SCHEMA_VERSION,
+    InstrumentMetadata,
+    InstrumentMetadataValidationError,
+)
+from mzorbit.features.metadata.models import DatasetMetadata
 from mzorbit.models.result import ToolResult
-from mzorbit.models.chemical import (
+from mzorbit.features.chemical.models import (
     CHEMICAL_ANNOTATION_SCHEMA_VERSION,
     CHEMICAL_CONFIDENCE_LEVELS,
     CHEMICAL_SOURCE_TYPES,
@@ -43,5 +46,6 @@ __all__ = [
     "ChemicalLibraryEntry",
     "ChemicalLibraryValidationError",
     "InstrumentMetadata",
+    "InstrumentMetadataValidationError",
     "ToolResult",
 ]

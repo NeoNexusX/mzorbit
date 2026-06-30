@@ -1,4 +1,4 @@
-from mzorbit.core.reasoning.conclusion import build_integrated_conclusion
+from mzorbit.features.reasoning.conclusion import build_integrated_conclusion
 
 
 def test_build_integrated_conclusion_with_biological_and_chemical_evidence() -> None:
@@ -15,7 +15,7 @@ def test_build_integrated_conclusion_with_biological_and_chemical_evidence() -> 
         },
         instrument_context={
             "provided": True,
-            "experiment": {"polarity": "positive"},
+            "user": {"polarity": "positive"},
         },
         chemical_context={
             "provided": True,

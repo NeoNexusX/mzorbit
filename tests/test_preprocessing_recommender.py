@@ -1,4 +1,4 @@
-from mzorbit.core.reasoning.recommender import build_recommendation_plan
+from mzorbit.features.reasoning.recommender import build_recommendation_plan
 
 
 def test_build_recommendation_plan_recommends_noise_and_baseline() -> None:

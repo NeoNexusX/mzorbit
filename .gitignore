@@ -181,6 +181,9 @@ dmypy.json
 # pytype static type analyzer
 .pytype/
 
+# pytest-monitor
+.pymon
+
 # Cython debug symbols
 cython_debug/
 

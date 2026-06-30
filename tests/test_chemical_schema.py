@@ -1,9 +1,9 @@
-from mzorbit.core.chemistry.schema import (
+from mzorbit.features.chemical.core import (
     build_chemical_annotation_context,
     build_chemical_annotation_record,
     build_chemical_annotation_template,
 )
-from mzorbit.models.chemical import ChemicalAnnotationValidationError
+from mzorbit.features.chemical.models import ChemicalAnnotationValidationError
 
 
 def test_chemical_annotation_record_builds_from_mapping() -> None:

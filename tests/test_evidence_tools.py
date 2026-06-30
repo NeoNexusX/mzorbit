@@ -1,4 +1,4 @@
-from mzorbit.core.reasoning.evidence import build_statistical_evidence, build_unified_evidence
+from mzorbit.features.reasoning.evidence import build_statistical_evidence, build_unified_evidence
 
 
 def test_build_statistical_evidence_marks_auxiliary_role() -> None:

@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from mzorbit.core.chemistry.annotation import annotate_mz_values, annotate_single_mz
-from mzorbit.core.chemistry.library import summarize_chemical_library
-from mzorbit.data.chemical import load_chemical_library_table
-from mzorbit.models.chemical import ChemicalLibraryValidationError
+from mzorbit.features.chemical.core import annotate_mz_values, annotate_single_mz
+from mzorbit.features.chemical.core import summarize_chemical_library
+from mzorbit.features.chemical.data import load_chemical_library_table
+from mzorbit.features.chemical.models import ChemicalLibraryValidationError
 
 
 def test_load_chemical_library_table_from_csv(tmp_path: Path) -> None:

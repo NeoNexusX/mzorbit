@@ -2,7 +2,7 @@ import csv
 import gzip
 from pathlib import Path
 
-from mzorbit.data.chemical import build_chebi_annotation_table
+from mzorbit.features.chemical.data import build_chebi_annotation_table
 
 
 def test_build_chebi_annotation_table(tmp_path: Path) -> None:

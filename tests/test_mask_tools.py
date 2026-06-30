@@ -1,7 +1,7 @@
 import numpy as np
 import unittest
 
-from mzorbit.tools.mask import (
+from mzorbit.features.mask.tools import (
     binarize_mask_image,
     select_coordinates_from_mask,
     summarize_selected_coordinates,
