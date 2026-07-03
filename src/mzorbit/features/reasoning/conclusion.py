@@ -8,20 +8,16 @@ def build_integrated_conclusion(
     biological_context: dict[str, Any] | None = None,
     instrument_context: dict[str, Any] | None = None,
     chemical_context: dict[str, Any] | None = None,
-    statistical_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a conservative, evidence-first conclusion object."""
     biological = biological_context or {"provided": False}
     instrument = instrument_context or {"provided": False}
     chemical = chemical_context or {"provided": False}
-    statistical = statistical_evidence or {"provided": False, "risk_flags": []}
 
     valid_biological = _has_meaningful_biological_context(biological)
     valid_chemical_hits = _collect_valid_chemical_hits(chemical)
-    risk_flags = list(statistical.get("risk_flags") or [])
 
     primary_basis: list[str] = []
-    supporting_evidence: list[str] = []
     limitations: list[str] = []
     recommended_next_actions: list[str] = []
 
@@ -37,21 +33,14 @@ def build_integrated_conclusion(
         limitations.append("当前本地化学注释未提供可靠候选，化学证据仍不足。")
         recommended_next_actions.append("扩充本地化学数据库，或调整 ppm 容差和离子加合物规则后重新注释。")
 
-    if statistical.get("provided"):
-        supporting_evidence.append(_summarize_statistical_support(statistical))
-    else:
-        limitations.append("未生成统计辅助证据，无法对信号稳定性和质量风险做补强判断。")
-
-    supporting_evidence.extend(risk_flags[:3])
     confidence = _estimate_confidence(
         valid_biological=valid_biological,
         valid_chemical_hit_count=len(valid_chemical_hits),
-        risk_flag_count=len(risk_flags),
     )
 
     if valid_biological and valid_chemical_hits:
         conclusion_summary = (
-            "已形成以生物信息和化学注释为主、统计信息为辅的综合证据，可用于生成解释型结论。"
+            "已形成以生物信息和化学注释为主的综合证据，可用于生成解释型结论。"
         )
     elif valid_chemical_hits:
         conclusion_summary = "当前结论主要由化学注释驱动，生物学解释仍需补充。"
@@ -60,8 +49,6 @@ def build_integrated_conclusion(
     else:
         conclusion_summary = "当前证据不足以形成可靠综合结论，仅能输出数据级提示。"
 
-    if risk_flags:
-        recommended_next_actions.append("优先处理统计风险标记，再评估结论是否需要降级或人工复核。")
     if valid_chemical_hits and not valid_biological:
         recommended_next_actions.append("将主要注释到的分子与样本组织来源进行人工交叉核对。")
     if valid_biological and not valid_chemical_hits:
@@ -72,7 +59,6 @@ def build_integrated_conclusion(
         "conclusion_summary": conclusion_summary,
         "confidence": confidence,
         "primary_basis": _deduplicate(primary_basis),
-        "supporting_evidence": _deduplicate(supporting_evidence),
         "limitations": _deduplicate(limitations),
         "recommended_next_actions": _deduplicate(recommended_next_actions),
         "ready_for_integrated_conclusion": bool(valid_biological or valid_chemical_hits),
@@ -125,25 +111,10 @@ def _summarize_chemical_basis(valid_chemical_hits: list[dict[str, Any]]) -> str:
     )
 
 
-def _summarize_statistical_support(statistical_evidence: dict[str, Any]) -> str:
-    qc_summary = statistical_evidence.get("qc_summary") or {}
-    sampled_count = qc_summary.get("sampled_spectra_count")
-    snr_summary = qc_summary.get("snr_summary") or {}
-    snr_median = snr_summary.get("median")
-    occupancy = (statistical_evidence.get("dataset_summary") or {}).get("occupancy") or {}
-    occupancy_ratio = occupancy.get("occupancy_ratio")
-    return (
-        "统计辅助证据覆盖 "
-        f"{sampled_count} 条抽样谱，occupancy_ratio={_format_float(occupancy_ratio)}，"
-        f"SNR median={_format_float(snr_median)}。"
-    )
-
-
 def _estimate_confidence(
     *,
     valid_biological: bool,
     valid_chemical_hit_count: int,
-    risk_flag_count: int,
 ) -> str:
     score = 0
     if valid_biological:
@@ -152,10 +123,6 @@ def _estimate_confidence(
         score += 2
     elif valid_chemical_hit_count > 0:
         score += 1
-    if risk_flag_count == 0:
-        score += 1
-    elif risk_flag_count >= 3:
-        score -= 1
 
     if score >= 4:
         return "high"
@@ -173,15 +140,6 @@ def _is_meaningful_text(value: Any) -> bool:
 
 def _fallback_text(value: Any, default: str) -> str:
     return str(value).strip() if _is_meaningful_text(value) else default
-
-
-def _format_float(value: Any) -> str:
-    if value is None:
-        return "n/a"
-    try:
-        return f"{float(value):.4f}"
-    except (TypeError, ValueError):
-        return "n/a"
 
 
 def _deduplicate(items: list[str]) -> list[str]:

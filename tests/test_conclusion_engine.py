@@ -36,12 +36,6 @@ def test_build_integrated_conclusion_with_biological_and_chemical_evidence() -> 
                 },
             ],
         },
-        statistical_evidence={
-            "provided": True,
-            "dataset_summary": {"occupancy": {"occupancy_ratio": 0.82}},
-            "qc_summary": {"sampled_spectra_count": 8, "snr_summary": {"median": 4.8}},
-            "risk_flags": [],
-        },
     )
 
     assert conclusion["ready_for_integrated_conclusion"] is True
@@ -54,7 +48,6 @@ def test_build_integrated_conclusion_reports_missing_evidence() -> None:
     conclusion = build_integrated_conclusion(
         biological_context={"provided": False},
         chemical_context={"provided": True, "top_hits": [{"formula": "unannotated"}]},
-        statistical_evidence={"provided": False, "risk_flags": []},
     )
 
     assert conclusion["ready_for_integrated_conclusion"] is False

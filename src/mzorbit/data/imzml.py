@@ -1,15 +1,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 import numpy as np
 
 from massflow.data_manager import MSDataManagerImzML
-from massflow.preprocess.helper.est_noise_helper import estimator as estimate_noise
-from massflow.tools.infer_spectrum_type import resolve_spectrum_type
-
-from mzorbit.features.qc.core import build_even_sample_indices, extract_top_peaks, summarize_coordinates
 
 
 @contextmanager
@@ -124,188 +120,111 @@ def build_occupancy_summary(
     return result(int(np.sum(meta.mask)))
 
 
-def sample_qc_rows(
+def summarize_coordinates(
+    coordinates: Iterable[tuple[int, int, int]],
+) -> dict[str, int | float | None]:
+    """Summarize a coordinate stream for agent consumption."""
+    coords = list(coordinates)
+    if not coords:
+        return {
+            "spectra_count": 0,
+            "min_x": None,
+            "max_x": None,
+            "min_y": None,
+            "max_y": None,
+            "min_z": None,
+            "max_z": None,
+            "unique_z_count": 0,
+        }
+
+    xs = np.asarray([coord[0] for coord in coords], dtype=np.int32)
+    ys = np.asarray([coord[1] for coord in coords], dtype=np.int32)
+    zs = np.asarray([coord[2] for coord in coords], dtype=np.int32)
+    return {
+        "spectra_count": int(len(coords)),
+        "min_x": int(np.min(xs)),
+        "max_x": int(np.max(xs)),
+        "min_y": int(np.min(ys)),
+        "max_y": int(np.max(ys)),
+        "min_z": int(np.min(zs)),
+        "max_z": int(np.max(zs)),
+        "unique_z_count": int(len(set(int(z) for z in zs.tolist()))),
+    }
+
+
+def sample_representative_mz_values(
     data_manager: MSDataManagerImzML,
     *,
     sample_size: int,
-    noise_method: str,
     top_peak_limit: int,
+    max_mz_values: int,
     warnings: list[str],
-) -> list[dict[str, Any]]:
-    """Draw evenly-distributed sample spectra and extract per-spectrum QC metrics.
+) -> list[float]:
+    """Sample evenly-distributed spectra and collect representative top-peak m/z values.
 
-    Samples spectra across the entire dataset (not just the first N), extracts
-    TIC, base peak, SNR, m/z range, and top-N peaks, then immediately clears
-    each spectrum from memory to avoid blowing up RAM on large datasets.
+    Samples spectra across the entire dataset (not just the first N), keeps the
+    top-N most intense peaks per spectrum, and deduplicates m/z values until
+    ``max_mz_values`` is reached. Used to feed candidate m/z values into chemical
+    annotation without materializing full per-spectrum statistics.
     """
-    indices = build_even_sample_indices(len(data_manager.ms), sample_size)
-    sample_rows: list[dict[str, Any]] = []
+    indices = _build_even_sample_indices(len(data_manager.ms), sample_size)
+    values: list[float] = []
+    seen: set[float] = set()
 
     for index in indices:
         spectrum = data_manager.ms[index]
         try:
             mz_array = np.asarray(spectrum.mz_list, dtype=np.float64)
             intensity_array = np.asarray(spectrum.intensity, dtype=np.float64)
-            tic = float(np.sum(intensity_array, dtype=np.float64))
-            base_peak = float(np.max(intensity_array)) if intensity_array.size else 0.0
-            snr_value = safe_snr(spectrum, noise_method, warnings, index)
-            sample_rows.append(
-                {
-                    "index": int(index),
-                    "coordinate": [int(spectrum.x), int(spectrum.y), int(spectrum.z)],
-                    "peak_count": int(intensity_array.size),
-                    "mz_min": float(np.min(mz_array)) if mz_array.size else None,
-                    "mz_max": float(np.max(mz_array)) if mz_array.size else None,
-                    "tic": tic,
-                    "base_peak_intensity": base_peak,
-                    "snr": snr_value,
-                    "top_peaks": extract_top_peaks(
-                        mz_array,
-                        intensity_array,
-                        top_peak_limit=top_peak_limit,
-                    ),
-                }
-            )
+            for mz_value in _extract_top_peak_mz_values(mz_array, intensity_array, top_peak_limit):
+                if mz_value in seen:
+                    continue
+                seen.add(mz_value)
+                values.append(mz_value)
+                if len(values) >= max_mz_values:
+                    return values
         except Exception as exc:  # pylint: disable=broad-except
             warnings.append(f"Failed to inspect sampled spectrum {index}: {exc}")
         finally:
             spectrum.clear_data()
 
-    return sample_rows
+    return values
 
 
-def safe_snr(
-    spectrum: Any,
-    noise_method: str,
-    warnings: list[str],
-    sample_index: int,
-) -> float | None:
-    """Calculate SNR with exception and non-finite guarding.
+def _build_even_sample_indices(total: int, sample_size: int) -> list[int]:
+    """Pick evenly distributed sample indices without duplicates."""
+    if total <= 0 or sample_size <= 0:
+        return []
 
-    Individual spectra can have pathological data (all zeros, empty arrays,
-    etc.); this wraps the core SNR calculation so one bad spectrum doesn't
-    crash the entire QC sampling pass.
-    """
-    try:
-        snr_value = calculate_snr(spectrum, method=noise_method)
-    except Exception as exc:  # pylint: disable=broad-except
-        warnings.append(f"Failed to calculate SNR for sampled spectrum {sample_index}: {exc}")
-        return None
+    if sample_size >= total:
+        return list(range(total))
 
-    if np.isfinite(snr_value):
-        return snr_value
+    raw = np.linspace(0, total - 1, num=sample_size, dtype=int)
+    unique = sorted(set(int(index) for index in raw.tolist()))
 
-    warnings.append(f"Sampled spectrum {sample_index} produced a non-finite SNR.")
-    return None
+    if len(unique) == sample_size:
+        return unique
 
+    seen = set(unique)
+    for candidate in range(total):
+        if candidate not in seen:
+            unique.append(candidate)
+            seen.add(candidate)
+        if len(unique) == sample_size:
+            break
 
-def calculate_snr(spectrum: Any, *, method: str = "sd") -> float:
-    """Single-spectrum SNR = 95th-percentile signal over mean estimated noise."""
-    intensity = np.asarray(spectrum.intensity, dtype=np.float64)
-    if intensity.size == 0 or not np.isfinite(intensity).any():
-        raise ValueError("spectrum intensity is empty or has no finite values")
-
-    signal_level = float(np.percentile(intensity, 95))
-    noise_values = np.asarray(estimate_noise(intensity, method=method), dtype=np.float64)
-    finite_noise = noise_values[np.isfinite(noise_values)]
-    if finite_noise.size == 0:
-        raise ValueError("noise estimate has no finite values")
-
-    noise = float(np.mean(finite_noise))
-    return float(signal_level / noise) if noise > 0 else float("inf")
+    return sorted(unique)
 
 
-def extract_instrument_from_imzml(
-    data_manager: Any,
-    *,
-    allow_inference: bool,
-    warnings: list[str] | None = None,
-) -> dict[str, tuple[Any, str]]:
-    """Read file-owned instrument fields from the imzML metadata."""
-    warnings = warnings if warnings is not None else []
-    meta = getattr(getattr(data_manager, "ms", None), "meta", None)
-    if meta is None:
-        return {}
+def _extract_top_peak_mz_values(
+    mz_array: np.ndarray,
+    intensity_array: np.ndarray,
+    top_peak_limit: int,
+) -> list[float]:
+    """Return the m/z values of the most intense peaks, highest intensity first."""
+    if top_peak_limit <= 0 or mz_array.size == 0 or intensity_array.size == 0:
+        return []
 
-    fields: dict[str, tuple[Any, str]] = {}
-
-    spectrum_mode, spectrum_provenance = _resolve_spectrum_mode(data_manager, meta, allow_inference, warnings)
-    if spectrum_mode is not None:
-        fields["spectrum_mode"] = (spectrum_mode, spectrum_provenance)
-
-    if getattr(meta, "continuous", None):
-        fields["storage_mode"] = ("continuous", "imzml")
-    elif getattr(meta, "processed", None):
-        fields["storage_mode"] = ("processed", "imzml")
-
-    instrument_model = getattr(meta, "instrument_model", None)
-    if instrument_model:
-        fields["instrument"] = (str(instrument_model), "imzml")
-
-    pixel_x = _to_float(getattr(meta, "pixel_size_x", None))
-    if pixel_x is not None:
-        fields["pixel_size_x_um"] = (pixel_x, "imzml")
-    pixel_y = _to_float(getattr(meta, "pixel_size_y", None))
-    if pixel_y is not None:
-        fields["pixel_size_y_um"] = (pixel_y, "imzml")
-
-    fields["acquisition_mode"] = ("MSI", "imzml")
-    return fields
-
-
-def _resolve_spectrum_mode(
-    data_manager: Any,
-    meta: Any,
-    allow_inference: bool,
-    warnings: list[str],
-) -> tuple[str | None, str]:
-    """Determine spectrum mode (profile/centroid) and its provenance.
-
-    When allow_inference is True and the imzML flags are ambiguous, delegates
-    to massflow's spectrum-type inference.  Returns (mode, provenance) where
-    provenance is "imzml" or "inferred".
-    """
-    if not allow_inference:
-        return _spectrum_mode_from_flags(meta), "imzml"
-
-    try:
-        spectrum_mode = resolve_spectrum_type(data_manager)
-    except Exception as exc:  # pylint: disable=broad-except
-        warnings.append(f"Could not resolve spectrum type from imzML: {exc}")
-        return _spectrum_mode_from_flags(meta), "imzml"
-
-    provenance = "imzml" if _flags_decisive(meta) else "inferred"
-    return spectrum_mode, provenance
-
-
-def _spectrum_mode_from_flags(meta: Any) -> str | None:
-    """Read spectrum mode from unambiguous imzML flags.
-
-    Returns "profile" when only profile_spectrum is True, "centroid" when only
-    centroid_spectrum is True, or None when the flags are missing or
-    contradictory.
-    """
-    profile = getattr(meta, "profile_spectrum", None)
-    centroid = getattr(meta, "centroid_spectrum", None)
-    if profile is True and centroid is None:
-        return "profile"
-    if centroid is True and profile is None:
-        return "centroid"
-    return None
-
-
-def _flags_decisive(meta: Any) -> bool:
-    """True when the imzML flags unambiguously declare exactly one spectrum mode."""
-    profile = getattr(meta, "profile_spectrum", None)
-    centroid = getattr(meta, "centroid_spectrum", None)
-    return (profile is True and centroid is None) or (profile is None and centroid is True)
-
-
-def _to_float(value: Any) -> float | None:
-    """Safely coerce a value to float, returning None on failure or empty input."""
-    if value is None or value == "":
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+    limit = min(int(top_peak_limit), int(intensity_array.size))
+    top_indices = np.argsort(intensity_array)[-limit:][::-1]
+    return [float(mz_array[index]) for index in top_indices.tolist()]

@@ -4,7 +4,7 @@ The agent layer for [MassFlow](../). It packages everything an LLM agent needs t
 
 - **`ToolResult`** — the standard result envelope returned by every tool.
 - **Biological / chemical annotation** — metadata schemas, a local chemical library loader, and an adduct-aware m/z annotation engine.
-- **Evidence & conclusion** — aggregate QC, biological, and chemical evidence into an integrated, conservative conclusion.
+- **Evidence & conclusion** — aggregate biological and chemical evidence into an integrated, conservative conclusion.
 - **imzML bridge tools** — `load_imzml`, `run_preprocessing`, `build_spatial_preview`, `apply_spatial_png_mask`, and the end-to-end `analyze_imzml_end_to_end` workflow.
 - **MCP server** — exposes the stable tools over the Model Context Protocol so MCP clients (Claude Code, Cursor, …) can call them.
 
@@ -39,13 +39,12 @@ mzorbit/
 │   ├── features/               # One directory per domain (core/data/models/tools)
 │   │   ├── metadata/           # ensure_dataset_metadata, save_dataset_metadata
 │   │   ├── load/               # load_imzml
-│   │   ├── qc/                 # dataset_qc_summary (internal)
 │   │   ├── preprocess/         # run_preprocessing
 │   │   ├── spatial/            # build_spatial_preview
 │   │   ├── mask/               # apply_spatial_png_mask
 │   │   ├── chemical/           # local library loader + m/z annotation engine
-│   │   └── reasoning/          # evidence, conclusion, recommender (internal)
-│   ├── workflows/              # End-to-end pipeline (analyze) + validation
+│   │   └── reasoning/          # evidence, conclusion (internal)
+│   ├── workflows/              # End-to-end pipeline (analyze)
 │   └── interfaces/             # MCP server, argument parsing
 ├── tests/
 └── pyproject.toml
@@ -109,11 +108,9 @@ The end-to-end tool (`analyze_imzml_end_to_end`) runs all stages in sequence:
 
 ```
 1. load_imzml              ← read .imzML header + coordinate index
-2. dataset_qc_summary      ← sample spectra, compute TIC / SNR / peak counts (internal)
-3. recommend_preprocess    ← derive preprocessing plan from QC evidence (internal)
-4. run_preprocessing       ← execute pipeline, write processed .imzML
-5. annotate_mz             ← match top m/z values against local chemical library
-6. build_integrated_conclusion  ← unify evidence → verdict + confidence
+2. run_preprocessing       ← execute pipeline, write processed .imzML
+3. annotate_mz             ← match top m/z values against local chemical library
+4. build_integrated_conclusion  ← unify evidence → verdict + confidence
 ```
 
 Each stage returns a `ToolResult` saved to `--output-dir`.
@@ -223,7 +220,7 @@ uv run mzorbit-mcp-server --transport streamable-http --host 127.0.0.1 --port 80
 | `run_preprocessing` | Execute the preprocessing pipeline, write processed .imzML |
 | `build_spatial_preview` | Generate TIC and base-peak spatial PNG images |
 | `apply_spatial_png_mask` | Apply a PNG mask to filter imzML pixel coordinates |
-| `analyze_imzml_end_to_end` | Full workflow: load → QC → preprocess → annotate → conclude |
+| `analyze_imzml_end_to_end` | Full workflow: load → preprocess → annotate → conclude |
 
 ### Runtime configuration (optional)
 
@@ -232,9 +229,6 @@ Create `massflow.toml` in the working directory to fix defaults without command-
 ```toml
 [agent_tools]
 max_threads = 8
-qc_sample_size = 16
-preprocess_qc_sample_size = 12
-noise_method = "sd"          # sd | mad | quantile | diff
 batch_size = 256
 default_output_dir = "./output"
 

@@ -4,16 +4,11 @@ from importlib.metadata import PackageNotFoundError, version
 
 from mzorbit.models import (
     AdductRule,
-    BiologicalFileBinding,
-    BiologicalMetadata,
-    BiologicalMetadataValidationError,
     ChemicalAnnotationCandidate,
     ChemicalAnnotationRecord,
     ChemicalAnnotationValidationError,
     ChemicalLibraryEntry,
     ChemicalLibraryValidationError,
-    InstrumentMetadata,
-    InstrumentMetadataValidationError,
     ToolResult,
 )
 
@@ -25,15 +20,10 @@ except PackageNotFoundError:  # pragma: no cover - editable checkout fallback
 __all__ = [
     "__version__",
     "AdductRule",
-    "BiologicalFileBinding",
-    "BiologicalMetadata",
-    "BiologicalMetadataValidationError",
     "ChemicalAnnotationCandidate",
     "ChemicalAnnotationRecord",
     "ChemicalAnnotationValidationError",
     "ChemicalLibraryEntry",
     "ChemicalLibraryValidationError",
-    "InstrumentMetadata",
-    "InstrumentMetadataValidationError",
     "ToolResult",
 ]

@@ -14,9 +14,6 @@ DEFAULT_CONFIG_CANDIDATES = ("massflow.toml", ".massflow.toml")
 class AgentToolDefaults:
     default_output_dir: str | None = None
     max_threads: int = 8
-    qc_sample_size: int = 16
-    preprocess_qc_sample_size: int = 12
-    noise_method: str = "sd"
     batch_size: int = 256
 
 
@@ -51,9 +48,6 @@ def load_runtime_config(
     _apply_mapping(config.agent_tools, raw.get("agent_tools"), allowed_keys={
         "default_output_dir",
         "max_threads",
-        "qc_sample_size",
-        "preprocess_qc_sample_size",
-        "noise_method",
         "batch_size",
     })
     _apply_mapping(config.mcp_server, raw.get("mcp_server"), allowed_keys={

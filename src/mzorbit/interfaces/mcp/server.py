@@ -24,12 +24,8 @@ def build_server(**kwargs: Any) -> Any:
     server = FastMCP(
         name="mzorbit",
         instructions=(
-            "Use mzorbit tools to inspect imzML datasets, run lightweight QC, "
-            "apply stable preprocessing, and orchestrate the current integrated workflow.\n\n"
-            "Metadata workflow: before analyzing a dataset, call ensure_dataset_metadata. "
-            "If it returns status='needs_input', ask the user ONLY for the fields listed in "
-            "'missing'. Then call save_dataset_metadata with the answers; later tools reuse "
-            "the saved sidecars automatically."
+            "Use mzorbit tools to inspect imzML datasets, "
+            "apply stable preprocessing, and orchestrate the current integrated workflow."
         ),
         **kwargs,
     )
