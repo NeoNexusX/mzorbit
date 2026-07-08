@@ -1,16 +1,8 @@
-"""mzorbit agent layer for MassFlow."""
+"""mzorbit — the MassFlow tool-wrapper layer that exposes MassFlow to agents over MCP."""
 
 from importlib.metadata import PackageNotFoundError, version
 
-from mzorbit.models import (
-    AdductRule,
-    ChemicalAnnotationCandidate,
-    ChemicalAnnotationRecord,
-    ChemicalAnnotationValidationError,
-    ChemicalLibraryEntry,
-    ChemicalLibraryValidationError,
-    ToolResult,
-)
+from mzorbit.core.result import ToolResult
 
 try:
     __version__ = version("mzorbit")
@@ -19,11 +11,5 @@ except PackageNotFoundError:  # pragma: no cover - editable checkout fallback
 
 __all__ = [
     "__version__",
-    "AdductRule",
-    "ChemicalAnnotationCandidate",
-    "ChemicalAnnotationRecord",
-    "ChemicalAnnotationValidationError",
-    "ChemicalLibraryEntry",
-    "ChemicalLibraryValidationError",
     "ToolResult",
 ]

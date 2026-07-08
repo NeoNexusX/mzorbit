@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mzorbit"
 version = "0.1.0"
-description = "Agent layer for MassFlow — ToolResult schema, chemical/biological annotation, imzML bridge tools, end-to-end workflow, and MCP server."
+description = "MassFlow tool-wrapper layer — exposes MassFlow to agents over MCP. Currently provides load_imzml, which reads an imzML dataset and returns its metadata grouped by category."
 readme = "README.md"
 requires-python = ">=3.12"
 
@@ -25,7 +25,7 @@ dev = [
 ]
 
 [project.scripts]
-mzorbit-mcp-server = "mzorbit.interfaces.mcp.server:main"
+mzorbit-mcp-server = "mzorbit.interfaces.mcp_server:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
