@@ -14,6 +14,7 @@ License: See LICENSE file in project root
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -36,15 +37,16 @@ def render_noise_previews(
     seed: int = 0,
     mz_range: tuple[float, float] | None = None,
     mz_window: float = 10.0,
+    mz_windows: Sequence[float] | None = None,
     dpi: int = 150,
     figsize: tuple[float, float] = (14, 4),
 ) -> dict[str, Path]:
     """Render ``n_spectra`` raw-vs-denoised overlays and return their paths.
 
     Spectra are chosen by ascending SNR, so the noisiest (where denoising matters
-    most) and cleaner ones are both shown. Denoising is inspected *locally*: each
-    plot is cropped to ``mz_window`` m/z (<= ~10) around the spectrum's tallest peak
-    so the per-peak smoothing is visible, unless an explicit ``mz_range`` is given.
+    most) and cleaner ones are both shown. Unless an explicit ``mz_range`` is
+    supplied, ``mz_windows`` can request matched views at several widths around
+    each spectrum's tallest peak. ``mz_window`` remains the single-width fallback.
     """
     sample = load_verification_sample(dm, sample_size=sample_size, seed=seed)
 
@@ -54,16 +56,42 @@ def render_noise_previews(
     # Pick by raw per-spectrum SNR: noisiest -> typical -> cleanest.
     levels = per_spectrum_snr(sample)
 
-    return render_overlay_previews(
-        sample,
-        after.intensity,
-        levels=levels,
-        output_dir=output_dir,
-        prefix="noise",
-        names=["noisiest", "typical", "cleanest"],
-        n_spectra=n_spectra,
-        mz_range=mz_range,
-        mz_window=None if mz_range is not None else mz_window,
-        dpi=dpi,
-        figsize=figsize,
-    )
+    common = {
+        "levels": levels,
+        "prefix": "noise",
+        "names": ["noisiest", "typical", "cleanest"],
+        "n_spectra": n_spectra,
+        "dpi": dpi,
+        "figsize": figsize,
+    }
+    if mz_range is not None:
+        return render_overlay_previews(
+            sample,
+            after.intensity,
+            output_dir=output_dir,
+            mz_range=mz_range,
+            mz_window=None,
+            **common,
+        )
+
+    windows = [float(value) for value in (mz_windows or (mz_window,))]
+    if not windows or any(not np.isfinite(value) or value <= 0 for value in windows):
+        raise ValueError("Noise-preview m/z windows must be finite positive values.")
+
+    paths: dict[str, Path] = {}
+    multiscale = len(windows) > 1
+    for window in windows:
+        label = f"{window:g}"
+        scale_dir = Path(output_dir) / f"window_{label}mz" if multiscale else output_dir
+        scale_paths = render_overlay_previews(
+            sample,
+            after.intensity,
+            output_dir=scale_dir,
+            mz_range=None,
+            mz_window=window,
+            **common,
+        )
+        for name, path in scale_paths.items():
+            key = f"{label}mz_{name}" if multiscale else name
+            paths[key] = path
+    return paths

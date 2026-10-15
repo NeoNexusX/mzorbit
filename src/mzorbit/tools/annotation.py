@@ -19,6 +19,7 @@ import json
 import logging
 import time
 from dataclasses import asdict
+from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -30,6 +31,8 @@ from mzorbit.analysis import (
     representation_of,
 )
 
+from mzorbit.core.acquisition import assemble_facts
+from mzorbit.core.cache import read_block
 from mzorbit.core.dataset import open_dataset
 from mzorbit.core.result import ToolResult
 
@@ -152,12 +155,25 @@ def _clean_compounds(compounds: list) -> tuple[list[tuple[str, float]], list[str
     return cleaned, warnings
 
 
+def _resolve_polarity(polarity: str | None, imzml_path: str | None) -> tuple[str, str]:
+    """Return (polarity, source); 'auto' uses the dataset's recorded/detected polarity."""
+    if polarity not in (None, "", "auto"):
+        return polarity, "caller"
+    if imzml_path:
+        facts = assemble_facts(
+            imzml_path, SimpleNamespace(analyzer=None, source=None), recorded=read_block(imzml_path, "acquisition")
+        )
+        if facts.get("polarity") in ("positive", "negative"):
+            return facts["polarity"], str(facts.get("polarity_source"))
+    return "both", "unknown polarity: both considered"
+
+
 def annotate_adducts(
     compounds: list,
-    polarity: str = "both",
+    polarity: str = "auto",
     ion_source: str | None = None,
     imzml_path: str | None = None,
-    ppm_tol: float = 10.0,
+    ppm_tol: float = 100.0,
     sample_size: int = 100,
 ) -> ToolResult:
     """Compute adduct m/z for compounds and match them to a centroid dataset.
@@ -165,15 +181,18 @@ def annotate_adducts(
     Args:
         compounds: JSON array of ``{"name", "monoisotopic_mass"}`` records
             (the output of resolve_compound_mass).
-        polarity: 'positive', 'negative', or 'both' (default). Determines which
-            adducts are considered; imzML metadata does not carry polarity.
+        polarity: 'auto' (default: the dataset's recorded/detected polarity,
+            else both), 'positive', 'negative', or 'both'. Determines which
+            adducts are considered.
         ion_source: 'MALDI' / 'ESI' / 'DESI' to widen the adduct set; None keeps
             only the defaults [M+H]+ / [M-H]-.
         imzml_path: Optional centroid imzML. When given, each theoretical m/z is
             matched to the nearest real peak and the closest adduct is chosen —
             the nearest peak is always taken, even beyond ppm_tol.
         ppm_tol: ppm tolerance used only to flag whether each nearest match is
-            within tolerance (within_tol); it does not gate matching (default 10).
+            within tolerance (within_tol); it does not gate matching (default 100).
+            Treat within_tol matches as present in the dataset; beyond ppm_tol the
+            nearest peak is still returned but the compound is likely absent.
         sample_size: Spectra sampled to pool observed peaks (per-spectrum data).
     """
     tool_name = "annotate_adducts"
@@ -191,6 +210,7 @@ def annotate_adducts(
             warnings=warnings,
         )
 
+    polarity, polarity_source = _resolve_polarity(polarity, imzml_path)
     try:
         adducts = adducts_for(polarity, ion_source)
     except ValueError as exc:
@@ -247,8 +267,9 @@ def annotate_adducts(
     else:
         message = (
             f"Matched all {n_matched}/{len(annotations)} compounds to their nearest "
-            f"dataset peak ({n_within_tol} within {ppm_tol} ppm; the rest are the "
-            "closest available peak — check each best_ppm). Use each best_mz with "
+            f"dataset peak ({n_within_tol} within {ppm_tol} ppm). Treat within_tol "
+            "matches as present; the rest are the closest available peak but likely "
+            "absent - check each best_ppm. Use each best_mz with "
             "render_ion_images / score_ion_structure to inspect spatial distribution."
         )
     return ToolResult.success(
@@ -257,6 +278,7 @@ def annotate_adducts(
         imzml_path,
         details={
             "polarity": polarity,
+            "polarity_source": polarity_source,
             "ion_source": ion_source,
             "adducts_considered": [a.name for a in adducts],
             "ppm_tol": ppm_tol,

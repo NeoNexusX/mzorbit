@@ -78,6 +78,10 @@ def per_spectrum_snr(sample: VerificationSample) -> np.ndarray:
     comes from one batched :func:`per_spectrum_noise` call rather than a
     per-spectrum estimator dispatch, so ``before``/``after`` samples can be
     paired per pixel without the per-spectrum overhead.
+
+    MassFlow's noise estimator has no positive floor, so a flat (e.g. all-zero)
+    spectrum yields 0/0: that is left ``NaN`` (undefined) rather than ``inf``.
+    A positive signal over zero noise is ``inf``.
     """
     noise = per_spectrum_noise(sample)
     snrs = np.full(noise.size, np.nan, dtype=np.float64)
@@ -86,7 +90,10 @@ def per_spectrum_snr(sample: VerificationSample) -> np.ndarray:
         if s.size == 0 or not np.isfinite(s).any() or not np.isfinite(n):
             continue
         signal = _nanquantile_numba(np.asarray(s, dtype=np.float64), 0.95)
-        snrs[i] = signal / n if n > 0 else np.inf
+        if n > 0:
+            snrs[i] = signal / n
+        elif signal > 0:
+            snrs[i] = np.inf
     return snrs
 
 
@@ -125,6 +132,10 @@ def measure_baseline_ratio(sample: VerificationSample) -> float:
 
 
 def measure_snr(sample: VerificationSample) -> float:
-    """Median per-spectrum SNR (see :func:`per_spectrum_snr`)."""
-    snr = float(_nanmedian_numba(per_spectrum_snr(sample)))
+    """Median finite per-spectrum SNR (see :func:`per_spectrum_snr`)."""
+    snrs = per_spectrum_snr(sample)
+    finite = snrs[np.isfinite(snrs)]
+    if finite.size == 0:
+        return 0.0
+    snr = float(_nanmedian_numba(finite))
     return snr if np.isfinite(snr) else 0.0

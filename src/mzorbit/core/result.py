@@ -63,12 +63,14 @@ class ToolResult:
         *,
         errors: list[str] | None = None,
         warnings: list[str] | None = None,
+        details: dict[str, Any] | None = None,
     ) -> "ToolResult":
         return cls(
             ok=False,
             tool_name=tool_name,
             message=message,
             input_path=input_path,
+            details=details or {},
             warnings=warnings or [],
             errors=errors or [],
         )

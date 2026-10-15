@@ -16,6 +16,7 @@ from mzorbit.preprocessing.planning.sampling import VerificationSample
 from mzorbit.preprocessing.planning.plan_types import (
     VERIFY_FIDELITY_MAD_K,
     VERIFY_FIDELITY_TAIL_QUANTILE,
+    VERIFY_MIN_MEDIAN_RETENTION,
     VERIFY_NET_BENEFIT_QUANTILE,
     VerifyResult,
 )
@@ -88,7 +89,9 @@ def verify_noise(
       attenuated (real denoising) rather than everything blurring together.
     * Fidelity: the lower tail of per-pixel retention must stay within a robust
       band of the median, tolerating uniform attenuation while rejecting the
-      outlier peak destruction that over-smoothing produces.
+      outlier peak destruction that over-smoothing produces. Uniform attenuation
+      itself is bounded by ``VERIFY_MIN_MEDIAN_RETENTION``: a window wider than
+      the peaks lowers every peak alike, which the band alone cannot see.
     """
     snr_b = per_spectrum_snr(before)
     snr_a = per_spectrum_snr(after)
@@ -118,7 +121,8 @@ def verify_noise(
     )
     # _mad_numba returns 1.4826*MAD (a robust sigma), so the band is K robust sigmas.
     fidelity_floor = ret_median - VERIFY_FIDELITY_MAD_K * _mad_numba(ret_valid)
-    fidelity_ok = ret_tail >= fidelity_floor
+    uniform_ok = ret_median >= VERIFY_MIN_MEDIAN_RETENTION
+    fidelity_ok = ret_tail >= fidelity_floor and uniform_ok
 
     passed = improved and fidelity_ok
 
@@ -137,6 +141,7 @@ def verify_noise(
             f"SNR {snr_before:.1f}->{snr_after:.1f} (median {median_gain:.2f}x); "
             f"net-benefit P{VERIFY_NET_BENEFIT_QUANTILE:.0f}={q_low_benefit:.2f}; "
             f"retention med={ret_median:.3f} tail={ret_tail:.3f} floor={fidelity_floor:.3f}"
+            + ("" if uniform_ok else f" (median below {VERIFY_MIN_MEDIAN_RETENTION:g}: peaks broadened)")
         ),
     )
 

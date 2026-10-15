@@ -21,6 +21,7 @@ License: See LICENSE file in project root
 """
 from __future__ import annotations
 
+from datetime import date
 import json
 import logging
 import os
@@ -35,6 +36,18 @@ logger = logging.getLogger(__name__)
 _EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 _TIMEOUT = 30  # seconds per HTTP request
 _MAX_RETMAX = 50  # hard cap so an agent can't pull hundreds of abstracts at once
+_DEFAULT_LOOKBACK_YEARS = 10
+
+
+def _default_publication_date_window(today: date | None = None) -> tuple[str, str]:
+    """Return an exact ten-year PubMed publication-date window ending today."""
+    end = today or date.today()
+    try:
+        start = end.replace(year=end.year - _DEFAULT_LOOKBACK_YEARS)
+    except ValueError:
+        # February 29 has no counterpart in most years.
+        start = end.replace(year=end.year - _DEFAULT_LOOKBACK_YEARS, day=28)
+    return start.strftime("%Y/%m/%d"), end.strftime("%Y/%m/%d")
 
 
 def _shared_params() -> dict[str, str]:
@@ -172,7 +185,7 @@ def _efetch_articles(pmids: list[str], include_abstract: bool) -> list[dict[str,
 
 def search_pubmed(
     query: str,
-    retmax: int = 10,
+    retmax: int = 50,
     mindate: str | None = None,
     maxdate: str | None = None,
     include_abstract: bool = True,
@@ -182,8 +195,9 @@ def search_pubmed(
     Args:
         query: PubMed query, e.g. ``"PM2.5 exposure metabolomics"`` (Entrez
             field tags and boolean operators are supported).
-        retmax: Max papers to return (1..50); relevance-sorted.
-        mindate/maxdate: Optional publication-year bounds, e.g. ``"2015"``.
+        retmax: Max papers to return (1..50); defaults to 50 and is relevance-sorted.
+        mindate/maxdate: Optional publication-date bounds. When both are omitted,
+            the exact ten-year window ending today is used.
         include_abstract: Set False to skip abstract text (metadata only).
     """
     tool_name = "search_pubmed"
@@ -191,6 +205,12 @@ def search_pubmed(
     if not query:
         return ToolResult.failure(tool_name, "Empty query; provide PubMed search terms.")
     retmax = max(1, min(int(retmax), _MAX_RETMAX))
+    if not mindate and not maxdate:
+        mindate, maxdate = _default_publication_date_window()
+    else:
+        # Keep one-sided explicit ranges consistent with the bounds sent to NCBI.
+        mindate = mindate or "1900"
+        maxdate = maxdate or "3000"
 
     try:
         pmids, total = _esearch(query, retmax, mindate, maxdate)
@@ -202,7 +222,14 @@ def search_pubmed(
         return ToolResult.success(
             tool_name,
             f"No PubMed articles matched '{query}'. Try broader or different terms.",
-            details={"query": query, "total_found": 0, "returned": 0, "articles": []},
+            details={
+                "query": query,
+                "mindate": mindate,
+                "maxdate": maxdate,
+                "total_found": 0,
+                "returned": 0,
+                "articles": [],
+            },
         )
 
     if "NCBI_API_KEY" not in os.environ:
@@ -215,7 +242,8 @@ def search_pubmed(
         return ToolResult.failure(tool_name, f"Fetching abstracts failed: {exc}", errors=[str(exc)])
 
     message = (
-        f"Found {total} PubMed hits for '{query}'; returning {len(articles)}. "
+        f"Found {total} PubMed hits for '{query}' from {mindate} to {maxdate}; "
+        f"returning {len(articles)}. "
         "Read the abstracts and extract the compounds/metabolites associated with the topic. "
         "To reach m/z, resolve each name to a formula + monoisotopic mass and apply adduct "
         "rules (Stage B) — do not guess the mass yourself."
@@ -225,6 +253,8 @@ def search_pubmed(
         message,
         details={
             "query": query,
+            "mindate": mindate,
+            "maxdate": maxdate,
             "total_found": total,
             "returned": len(articles),
             "articles": articles,

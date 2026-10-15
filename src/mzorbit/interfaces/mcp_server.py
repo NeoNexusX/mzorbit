@@ -2,43 +2,73 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 from mzorbit.catalog import TOOL_CATALOG, ToolSpec
-from mzorbit.config import find_runtime_config_path, load_runtime_config
+from mzorbit.config import MassFlowRuntimeConfig, find_runtime_config_path, load_runtime_config
 from mzorbit.core.result import make_json_safe
 from mzorbit.interfaces.arguments import parse_interface_arguments
 
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+# Client-side tool-call timeout written into generated configs: finalize_preprocessing,
+# run_umap_clustering and export_dataset on a full dataset run for many minutes, far
+# beyond the MCP SDK's 60 s default that clients fall back to.
+TOOL_TIMEOUT_SECONDS = 1800
+CLIENTS = ("opencode", "claude", "codex")
 
 
-def build_server(**kwargs: Any) -> Any:
-    """Create the FastMCP server and register catalog-defined mzorbit tools."""
+def build_server(config: MassFlowRuntimeConfig | None = None, **kwargs: Any) -> Any:
+    """Create the FastMCP server and register catalog-defined mzorbit tools.
+
+    ``config.agent_tools`` (from massflow.toml) replaces the catalog defaults of
+    max_threads, batch_size and output_dir.
+    """
     try:
         from mcp.server.fastmcp import FastMCP
     except ModuleNotFoundError as exc:
         raise ModuleNotFoundError(
-            "Missing optional dependency 'mcp'. Install it with "
-            "`pip install -e .[mcp]` before starting the mzorbit MCP server."
+            "Missing optional dependency 'mcp'. Install it from the MassFlow repo root with "
+            "`uv sync --all-packages --extra mcp` before starting the mzorbit MCP server."
         ) from exc
 
     server = FastMCP(
         name="mzorbit",
         instructions=(
-            "Use mzorbit tools to load imzML datasets through MassFlow and read "
-            "their parsed metadata grouped by category."
+            "mzorbit runs MassFlow on imzML mass-spectrometry-imaging data in three stages. "
+            "Evaluate (read-only): load_imzml, profile_spatial, profile_mass_axis, "
+            "render_tic_image, each returning flags. Preprocess: plan_preprocessing -> "
+            "try_step / previews -> finalize_preprocessing with the plan's parameters "
+            "(MassFlow's defaults; change one only when a preview or try_step shows a clear "
+            "problem: peak picking keeps candidate peaks, noise is screened later at alignment "
+            "and by the peak filters); peak-list filters and tissue masking each have a preview tool to "
+            "decide on first; export_dataset converts the result. Analyze aligned data: "
+            "run_umap_clustering, cluster_marker_ions, score_ion_structure, render_ion_images; "
+            "for compounds, search_pubmed -> resolve_compound_mass -> annotate_adducts. "
+            "Results carry warnings (automatic repairs) and, on failure, details.recovery with "
+            "the next step: apply it once. Inputs are never overwritten; every output's sidecar "
+            "carries polarity, biometa and processing history, so start each later stage with "
+            "load_imzml on the file at hand. Normalization, baseline, filter and mask choices "
+            "belong to the user unless they asked for hands-off processing; then decide and "
+            "report each choice. Never compute an m/z by hand; an m/z match is a candidate "
+            "annotation, reported with its ppm error. For the full workflows use the "
+            "msi-dataset-evaluation, msi-preprocessing and msi-spatial-analysis skills when "
+            "the client provides them."
         ),
         **kwargs,
     )
-    register_massflow_tools(server)
+    defaults = config.agent_tools.param_defaults() if config is not None else None
+    register_massflow_tools(server, defaults=defaults)
     return server
 
 
-def register_massflow_tools(server: Any) -> Any:
-    """Register catalog-defined mzorbit tools on a FastMCP server instance."""
+def register_massflow_tools(server: Any, *, defaults: dict[str, Any] | None = None) -> Any:
+    """Register catalog-defined mzorbit tools, with ``defaults`` replacing matching param defaults."""
     for spec in TOOL_CATALOG:
+        if defaults:
+            spec = spec.with_defaults(defaults)
         server.tool(name=spec.name, description=spec.summary)(_build_mcp_wrapper(spec))
     return server
 
@@ -95,10 +125,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, help="Port for HTTP transports.")
     parser.add_argument("--mount-path", help="Optional mount path for SSE transport.")
     parser.add_argument(
-        "--print-claude-config",
-        action="store_true",
-        help="Print a ready-to-paste Claude Code MCP config snippet and exit.",
+        "--print-config",
+        choices=CLIENTS,
+        help="Print a ready-to-paste MCP client config for this Python environment and exit "
+        "(opencode: opencode.json, claude: .mcp.json, codex: config.toml).",
     )
+    parser.add_argument("--print-claude-config", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
@@ -110,19 +142,17 @@ def main() -> int:
     port = args.port or config.mcp_server.port
     mount_path = args.mount_path if args.mount_path is not None else config.mcp_server.mount_path
 
-    if args.print_claude_config:
-        sys.stdout.write(
-            json.dumps(
-                build_claude_code_config(config_path=find_runtime_config_path(args.config)),
-                indent=2,
-                ensure_ascii=False,
-            )
-        )
-        sys.stdout.write("\n")
+    client = "claude" if args.print_claude_config else args.print_config
+    if client:
+        sys.stdout.write(render_client_config(client, config_path=find_runtime_config_path(args.config)) + "\n")
         return 0
 
+    if transport == "stdio":
+        # stdout carries the JSON-RPC stream; MassFlow (imported lazily by the tools)
+        # must log to stderr instead.
+        os.environ.setdefault("MASSFLOW_LOG_STREAM", "stderr")
     try:
-        server = build_server(host=host, port=port)
+        server = build_server(config, host=host, port=port)
     except ModuleNotFoundError as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
@@ -131,18 +161,32 @@ def main() -> int:
     return 0
 
 
-def build_claude_code_config(*, config_path: str | None | object = None) -> dict[str, Any]:
-    args = ["-m", "mzorbit.interfaces.mcp_server"]
+def server_command(*, config_path: str | Path | None = None) -> list[str]:
+    """Command that starts this server with the running interpreter (absolute path)."""
+    command = [sys.executable, "-m", "mzorbit.interfaces.mcp_server"]
     if config_path:
-        args.extend(["--config", str(config_path)])
-    return {
-        "mcpServers": {
-            "mzorbit": {
-                "command": sys.executable,
-                "args": args,
-            }
-        }
-    }
+        command.extend(["--config", str(config_path)])
+    return command
+
+
+def render_client_config(client: str, *, config_path: str | Path | None = None) -> str:
+    """Config snippet registering mzorbit with ``client`` (one of :data:`CLIENTS`)."""
+    command = server_command(config_path=config_path)
+    if client == "opencode":
+        entry = {"type": "local", "command": command, "enabled": True, "timeout": TOOL_TIMEOUT_SECONDS * 1000}
+        snippet: dict[str, Any] = {"$schema": "https://opencode.ai/config.json", "mcp": {"mzorbit": entry}}
+    elif client == "claude":
+        snippet = {"mcpServers": {"mzorbit": {"command": command[0], "args": command[1:]}}}
+    elif client == "codex":
+        return "\n".join((
+            "[mcp_servers.mzorbit]",
+            f"command = {json.dumps(command[0])}",
+            f"args = {json.dumps(command[1:])}",
+            f"tool_timeout_sec = {TOOL_TIMEOUT_SECONDS}",
+        ))
+    else:
+        raise ValueError(f"Unknown client {client!r}; choose one of {CLIENTS}.")
+    return json.dumps(snippet, indent=2, ensure_ascii=False)
 
 
 if __name__ == "__main__":

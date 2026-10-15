@@ -58,43 +58,52 @@ def compute_mass_axis_profile(dm: Any, sample_size: int = 100) -> MassAxisProfil
     if n_pixels == 0:
         raise ValueError("imzML parser exposed no spectra.")
 
-    if is_continuous:
-        mz_axis = np.asarray(parser.getspectrum(0)[0], dtype=np.float64)
-        if mz_axis.size == 0:
-            raise ValueError("Shared m/z axis is empty.")
-        spacing_median, uniform = _spacing_stats(np.diff(mz_axis))
-        mz_min, mz_max = float(mz_axis[0]), float(mz_axis[-1])
-        span = mz_max - mz_min
-        return MassAxisProfile(
-            axis_kind="shared_profile",
-            is_continuous=True,
-            representation=representation,
-            mz_min=mz_min,
-            mz_max=mz_max,
-            n_mz_bins=int(mz_axis.size),
-            mz_spacing_median=spacing_median,
-            mz_spacing_uniform=uniform,
-            sampling_density=(mz_axis.size / span) if span > 0 else 0.0,
-            n_spectra_sampled=1,
-        )
-
+    # Read a spread-out sample once: it gives the axes (processed data), the
+    # sortedness MassFlow's pipeline requires, and how many spectra are empty.
     indices = _sample_indices(n_pixels, sample_size)
     mz_min = np.inf
     mz_max = -np.inf
     all_diffs: list[np.ndarray] = []
     lengths: list[int] = []
+    sorted_ok = True
+    empty = 0
     for idx in indices:
-        mz_arr = np.asarray(parser.getspectrum(int(idx))[0], dtype=np.float64)
+        mz_raw, intensity = parser.getspectrum(int(idx))
+        mz_arr = np.asarray(mz_raw, dtype=np.float64)
+        if mz_arr.size == 0 or not np.any(np.asarray(intensity) > 0):
+            empty += 1
         if mz_arr.size == 0:
             continue
-        mz_min = min(mz_min, float(mz_arr[0]))
-        mz_max = max(mz_max, float(mz_arr[-1]))
+        diffs = np.diff(mz_arr)
+        sorted_ok = sorted_ok and bool(np.all(diffs >= 0))
+        mz_min = min(mz_min, float(mz_arr.min()))
+        mz_max = max(mz_max, float(mz_arr.max()))
         lengths.append(int(mz_arr.size))
         if mz_arr.size > 1:
-            all_diffs.append(np.diff(mz_arr))
+            all_diffs.append(diffs)
 
     if not lengths:
-        raise ValueError("Sampled processed spectra were all empty.")
+        raise ValueError("Sampled spectra were all empty.")
+
+    if is_continuous:
+        mz_axis = np.asarray(parser.getspectrum(0)[0], dtype=np.float64)
+        spacing_median, uniform = _spacing_stats(np.diff(mz_axis))
+        span = float(mz_axis.max()) - float(mz_axis.min())
+        return MassAxisProfile(
+            axis_kind="shared_profile",
+            is_continuous=True,
+            representation=representation,
+            mz_min=float(mz_axis.min()),
+            mz_max=float(mz_axis.max()),
+            n_mz_bins=int(mz_axis.size),
+            mz_spacing_median=spacing_median,
+            mz_spacing_uniform=uniform,
+            sampling_density=(mz_axis.size / span) if span > 0 else 0.0,
+            n_spectra_sampled=len(indices),
+            mz_sorted=sorted_ok,
+            points_per_spectrum_median=float(mz_axis.size),
+            empty_spectra_sampled=empty,
+        )
 
     diffs = np.concatenate(all_diffs) if all_diffs else np.zeros(0)
     spacing_median, uniform = _spacing_stats(diffs)
@@ -111,4 +120,7 @@ def compute_mass_axis_profile(dm: Any, sample_size: int = 100) -> MassAxisProfil
         mz_spacing_uniform=uniform,
         sampling_density=(median_length / span) if span > 0 else 0.0,
         n_spectra_sampled=len(lengths),
+        mz_sorted=sorted_ok,
+        points_per_spectrum_median=median_length,
+        empty_spectra_sampled=empty,
     )

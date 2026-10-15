@@ -79,13 +79,28 @@ def render_normalization_previews(
     figsize: tuple[float, float] = (6, 5),
     batch_size: int = 256,
     max_threads: int = 2,
-) -> dict[str, Path]:
-    """Render the raw / tic_numba / rms_numba TIC images and return their paths."""
+) -> tuple[dict[str, Path], dict[str, dict[str, float]]]:
+    """Render the raw / tic_numba / rms_numba TIC images; return paths and uniformity stats.
+
+    The stats give each image's coefficient of variation within the acquired
+    region: TIC normalization drives it towards 0 by construction, so the raw
+    value is the reference for how much intensity variation normalization removes.
+    """
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     images, mask = compute_normalization_tic_previews(
         dm, batch_size=batch_size, max_threads=max_threads
     )
+    stats: dict[str, dict[str, float]] = {}
+    for key, image in images.items():
+        values = np.asarray(image, dtype=np.float64)[mask] if mask.any() else np.asarray(image).ravel()
+        mean = float(values.mean()) if values.size else 0.0
+        stats[key] = {
+            "cv": round(float(values.std()) / mean, 4) if mean > 0 else 0.0,
+            "p99_over_median": round(float(np.percentile(values, 99)) / max(float(np.median(values)), 1e-12), 3)
+            if values.size
+            else 0.0,
+        }
     titles = {
         "raw": "Raw TIC (reference)",
         "tic_numba": "TIC after TIC-normalization",
@@ -105,4 +120,4 @@ def render_normalization_previews(
             valid_mask=mask,
         )
         paths[key] = path
-    return paths
+    return paths, stats

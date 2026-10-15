@@ -16,6 +16,13 @@ class AgentToolDefaults:
     max_threads: int = 8
     batch_size: int = 256
 
+    def param_defaults(self) -> dict[str, Any]:
+        """Tool parameter defaults these settings replace (see ``ToolSpec.with_defaults``)."""
+        defaults: dict[str, Any] = {"max_threads": self.max_threads, "batch_size": self.batch_size}
+        if self.default_output_dir:
+            defaults["output_dir"] = self.default_output_dir
+        return defaults
+
 
 @dataclass(slots=True)
 class MCPServerDefaults:
@@ -56,6 +63,10 @@ def load_runtime_config(
         "port",
         "mount_path",
     })
+    output_dir = config.agent_tools.default_output_dir
+    if output_dir:
+        # MCP clients start the server from varying directories; anchor it to the config file.
+        config.agent_tools.default_output_dir = str((resolved_path.parent / Path(output_dir).expanduser()).resolve())
     return config
 
 

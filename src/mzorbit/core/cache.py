@@ -5,13 +5,19 @@ The first successful load writes the categorized metadata to a
 directly — as long as the source files are unchanged — so the imzML is parsed
 only once. The cache is best-effort: an unwritable directory is not an error.
 
-The same sidecar also carries a top-level ``biometa`` key holding user-provided
-sample facts (see ``mzorbit.tools.biometa``), and a top-level ``manual_metadata``
-key holding agent-supplied fields that supplement gaps in structured extraction
-(see ``mzorbit.tools.metadata.update_metadata``). Both are *not*
-fingerprint-gated: ``write_metadata`` deliberately preserves existing
-``biometa``/``manual_metadata`` blocks when it regenerates the parsed metadata,
-so a refresh or reprocessing never wipes them.
+The same sidecar also carries top-level blocks that are *not* derived from the
+file's parsed content and are therefore not fingerprint-gated:
+
+* ``biometa`` — user-provided sample facts (see ``mzorbit.tools.biometa``);
+* ``manual_metadata`` — agent-supplied fields supplementing structured extraction;
+* ``acquisition`` — acquisition facts confirmed by the user (``user``) or
+  inherited from the dataset a processing run started from (``inherited``),
+  e.g. the ion polarity MassFlow's writer drops (see ``mzorbit.core.acquisition``);
+* ``processing`` — provenance written by ``finalize_preprocessing`` and the other
+  writers: input file, applied steps and parameters, timestamp.
+
+``write_metadata`` preserves all of them when it regenerates the parsed
+metadata, so a refresh or reprocessing never wipes them.
 """
 from __future__ import annotations
 
@@ -24,6 +30,9 @@ import os
 from mzorbit.core.result import make_json_safe
 
 SCHEMA_VERSION = 1
+
+# Sidecar blocks that survive metadata refreshes (not fingerprint-gated).
+DURABLE_BLOCKS: tuple[str, ...] = ("biometa", "manual_metadata", "acquisition", "processing")
 
 
 def sidecar_path(imzml_path: str | Path) -> Path:
@@ -85,11 +94,19 @@ def read_metadata(imzml_path: str | Path) -> dict[str, Any] | None:
     return cached.get("metadata")
 
 
-def write_metadata(imzml_path: str | Path, metadata: dict[str, Any]) -> Path | None:
-    """Persist metadata to the sidecar with an atomic write.
+def read_metadata_notes(imzml_path: str | Path) -> list[str]:
+    """Notes recorded when the cached metadata was parsed (automatic repairs)."""
+    notes = read_payload(imzml_path).get("notes")
+    return [str(note) for note in notes] if isinstance(notes, list) else []
 
-    Any existing ``biometa``/``manual_metadata`` blocks are carried over
-    unchanged: neither is derived from the file's parsed content, so a
+
+def write_metadata(
+    imzml_path: str | Path, metadata: dict[str, Any], notes: list[str] | None = None
+) -> Path | None:
+    """Persist metadata (and the parse notes) to the sidecar with an atomic write.
+
+    Existing durable blocks (see :data:`DURABLE_BLOCKS`) are carried over
+    unchanged: none is derived from the file's parsed content, so a
     fingerprint-driven refresh must not discard them.
 
     Returns the sidecar path, or None when the directory is not writable — the
@@ -102,11 +119,59 @@ def write_metadata(imzml_path: str | Path, metadata: dict[str, Any]) -> Path | N
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "metadata": make_json_safe(metadata),
     }
-    if isinstance(existing.get("biometa"), dict):
-        payload["biometa"] = existing["biometa"]
-    if isinstance(existing.get("manual_metadata"), dict):
-        payload["manual_metadata"] = existing["manual_metadata"]
+    if notes:
+        payload["notes"] = list(notes)
+    for block in DURABLE_BLOCKS:
+        if isinstance(existing.get(block), dict):
+            payload[block] = existing[block]
     return write_payload(imzml_path, payload)
+
+
+def read_block(imzml_path: str | Path, block: str) -> dict[str, Any]:
+    """Return one durable sidecar block, or {} when absent."""
+    values = read_payload(imzml_path).get(block)
+    return values if isinstance(values, dict) else {}
+
+
+def write_block(imzml_path: str | Path, block: str, values: dict[str, Any]) -> Path | None:
+    """Replace one durable sidecar block, leaving the rest of the sidecar untouched."""
+    payload = read_payload(imzml_path)
+    payload.setdefault("schema_version", SCHEMA_VERSION)
+    payload[block] = make_json_safe(values)
+    return write_payload(imzml_path, payload)
+
+
+def record_user_acquisition(imzml_path: str | Path, facts: dict[str, Any]) -> tuple[dict[str, Any], Path | None]:
+    """Merge user-confirmed acquisition facts (e.g. polarity) into the sidecar."""
+    block = read_block(imzml_path, "acquisition")
+    user = dict(block.get("user") or {})
+    user.update({key: value for key, value in facts.items() if value not in (None, "")})
+    block["user"] = user
+    return block, write_block(imzml_path, "acquisition", block)
+
+
+def inherit_into(output_path: str | Path, source_path: str | Path, facts: dict[str, Any], processing: dict[str, Any]) -> Path | None:
+    """Give a newly written dataset its source's acquisition facts, biometa and provenance.
+
+    MassFlow's writer drops facts such as the ion polarity; storing them in the
+    output's sidecar lets every later tool keep using them automatically.
+    """
+    payload = read_payload(output_path)
+    payload.setdefault("schema_version", SCHEMA_VERSION)
+    source_payload = read_payload(source_path)
+    acquisition = dict(payload.get("acquisition") or {})
+    acquisition["inherited"] = make_json_safe({k: v for k, v in facts.items() if v is not None})
+    acquisition["inherited_from"] = str(source_path)
+    source_user = (source_payload.get("acquisition") or {}).get("user")
+    if isinstance(source_user, dict) and source_user:
+        acquisition["user"] = {**source_user, **(acquisition.get("user") or {})}
+    payload["acquisition"] = acquisition
+    if isinstance(source_payload.get("biometa"), dict) and not isinstance(payload.get("biometa"), dict):
+        payload["biometa"] = source_payload["biometa"]
+    history = list((source_payload.get("processing") or {}).get("history") or [])
+    history.append(make_json_safe(processing))
+    payload["processing"] = {"history": history}
+    return write_payload(output_path, payload)
 
 
 def read_manual_metadata(imzml_path: str | Path) -> dict[str, dict[str, Any]]:

@@ -115,7 +115,7 @@ def test_load_imzml_writes_then_reuses_sidecar(tmp_path, monkeypatch) -> None:
 
     def fake_parse(path, *, max_threads):
         calls["n"] += 1
-        return {"general": {"name": "sample"}}
+        return {"general": {"name": "sample"}}, []  # (metadata, repair notes)
 
     monkeypatch.setattr("mzorbit.tools.metadata._parse_metadata", fake_parse)
 

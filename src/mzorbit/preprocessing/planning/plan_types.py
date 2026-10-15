@@ -4,19 +4,39 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-# Canonical apply order of the five preprocessing steps.
+from mzorbit.core.acquisition import MIN_PEAK_RETENTION
+
+# Canonical apply order; mirrors MassFlow's pipeline planner (_OPERATION_ORDER),
+# which re-sorts registered tasks into this order anyway. The first five are the
+# core steps; the three filter_peaks_* steps are optional peak-list curation.
 APPLY_ORDER: tuple[str, ...] = (
     "baseline_correction",
     "noise_reduction",
     "normalization",
     "peak_pick",
+    "filter_peaks_by_isotopes",
     "peak_align",
+    "filter_peaks_by_adducts",
+    "filter_peaks_by_stats",
+)
+
+# Steps that need per-spectrum (processed) centroid peaks: MassFlow rejects a
+# shared m/z axis here, so they run after peak_pick and before peak_align.
+PER_SPECTRUM_CENTROID_STEPS: frozenset[str] = frozenset({"filter_peaks_by_isotopes"})
+
+# Steps that need a shared (aligned, continuous) m/z axis: after peak_align.
+SHARED_AXIS_STEPS: frozenset[str] = frozenset({"filter_peaks_by_adducts", "filter_peaks_by_stats"})
+
+# Batch-scope steps that can be applied to an in-memory sample for previews.
+SAMPLE_PREVIEW_STEPS: frozenset[str] = frozenset(
+    {"baseline_correction", "noise_reduction", "normalization", "peak_pick"}
 )
 
 # The steps whose execution and parameters are data-driven and verified (Tier 1/2).
 # normalization is NOT here: it has no valid data-driven acceptance metric. It is
-# user-driven — OFF by default; the user chooses the method/params (never the
-# model), so it is not planned as tunable nor applied automatically.
+# user-driven — OFF by default; the user chooses the method/params (the model only
+# when the user asked for hands-off processing), so it is not planned as tunable
+# nor applied automatically.
 TUNABLE_STEPS: tuple[str, ...] = ("baseline_correction", "noise_reduction")
 
 # Steps skipped entirely when the data is already centroided.
@@ -66,6 +86,11 @@ VERIFY_FIDELITY_TAIL_QUANTILE: float = 10.0  # inspect the lower 10% of retentio
 # Band width in robust sigmas: est_noise_numba._mad_numba returns 1.4826*MAD,
 # so the fidelity floor is median_retention - K*(robust sigma).
 VERIFY_FIDELITY_MAD_K: float = 4.0
+# Uniform attenuation is tolerated only down to this median peak-height
+# retention. Smoothing that keeps less broadens the peaks by more than ~18%, so
+# small or closely spaced neighbours merge (e.g. Gaussian window 5 kept ~84% of
+# peaks four samples wide, and ~35% of peaks one bin wide).
+VERIFY_MIN_MEDIAN_RETENTION: float = MIN_PEAK_RETENTION
 
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_SAMPLE_SIZE = 128
@@ -76,7 +101,10 @@ class StepPlan:
     """Plan for one preprocessing step.
 
     ``metric``/``target``/``max_attempts`` are None for the fixed steps
-    (peak_pick, peak_align) which run with defaults and no verification.
+    (peak_pick, peak_align, the peak filters) which have no sampled verification.
+    ``decision`` says who settles the step: ``auto`` (the plan's call stands),
+    ``verify`` (try_step decides), or ``user`` (normalization, filters, and the
+    visual baseline review). ``evidence`` holds the numbers behind ``reason``.
     """
 
     step: str
@@ -88,6 +116,8 @@ class StepPlan:
     max_attempts: Optional[int] = None
     measured: Optional[float] = None
     tunable: bool = False
+    decision: str = "auto"
+    evidence: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

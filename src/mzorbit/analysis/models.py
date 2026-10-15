@@ -58,6 +58,9 @@ class MassAxisProfile:
     mz_spacing_uniform: bool
     sampling_density: float
     n_spectra_sampled: int
+    mz_sorted: Optional[bool] = None
+    points_per_spectrum_median: Optional[float] = None
+    empty_spectra_sampled: int = 0
 
 
 @dataclass
@@ -70,6 +73,10 @@ class SpatialProfile:
     bounding_box: dict[str, int]
     pixel_size_um: tuple[Optional[float], Optional[float]]
     physical_extent_mm: tuple[Optional[float], Optional[float]]
+    duplicate_coordinates: int = 0
+    z_levels: int = 1
+    coordinate_base: int = 1
+    bounding_box_fill: Optional[float] = None
 
 
 @dataclass

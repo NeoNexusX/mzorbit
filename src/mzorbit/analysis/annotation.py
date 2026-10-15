@@ -41,6 +41,11 @@ _ADDUCTS: tuple[Adduct, ...] = (
     Adduct("[M-H]-", "negative", 1, -_PROTON, is_default=True),
     Adduct("[M+Cl]-", "negative", 1, _CL + _ELECTRON, is_default=False,
            ion_sources=frozenset({"MALDI", "ESI", "DESI"})),
+    # Salt adducts of acidic species; the same rules as MassFlow's CAMERA preset.
+    Adduct("[M-2H+Na]-", "negative", 1, _NA - _ELECTRON - 2 * _PROTON, is_default=False,
+           ion_sources=frozenset({"MALDI", "ESI", "DESI"})),
+    Adduct("[M-2H+K]-", "negative", 1, _K - _ELECTRON - 2 * _PROTON, is_default=False,
+           ion_sources=frozenset({"MALDI", "ESI", "DESI"})),
     Adduct("[M+HCOO]-", "negative", 1, _HCOO + _ELECTRON, is_default=False,
            ion_sources=frozenset({"ESI", "DESI"})),
     Adduct("[M+CH3COO]-", "negative", 1, _CH3COO + _ELECTRON, is_default=False,
@@ -94,7 +99,7 @@ def annotate_compound(
     neutral_mass: float,
     adducts: Sequence[Adduct],
     observed_mz: np.ndarray | None = None,
-    ppm_tol: float = 10.0,
+    ppm_tol: float = 100.0,
 ) -> CompoundAnnotation:
     """Compute each adduct's m/z; match to nearest observed peak; pick the best."""
     hits: list[AdductHit] = []

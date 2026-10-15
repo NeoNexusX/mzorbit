@@ -5,12 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mzorbit"
 version = "0.1.0"
-description = "MassFlow tool-wrapper layer — exposes MassFlow to agents over MCP. Currently provides load_imzml, which reads an imzML dataset and returns its metadata grouped by category."
+description = "MassFlow agent layer — MCP tools to evaluate and preprocess mass spectrometry imaging data with data-derived parameters, previews and provenance."
 readme = "README.md"
 requires-python = ">=3.12"
 
 dependencies = [
-    "massflow",
+    # 0.1.2 (MassFlow dev): filter_peaks_by_adducts, plot_adduct_filter, PNG UMAP outputs.
+    "massflow>=0.1.2",
     "numpy>=1.26.0",
 ]
 

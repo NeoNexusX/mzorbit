@@ -70,6 +70,13 @@ def compute_spatial_profile(dm: Any) -> SpatialProfile:
     extent_x_mm = width * pixel_size_x / 1000.0 if pixel_size_x else None
     extent_y_mm = height * pixel_size_y / 1000.0 if pixel_size_y else None
 
+    # Repeated (x, y) positions mean overlapping rasters or a mis-exported z
+    # dimension: those spectra overwrite each other in every image.
+    xy = coordinates[:, :2].astype(np.int64, copy=False)
+    unique_xy = np.unique(xy, axis=0).shape[0]
+    z_levels = int(np.unique(coordinates[:, 2]).size) if coordinates.shape[1] > 2 else 1
+    box_area = (x_max - x_min + 1) * (y_max - y_min + 1)
+
     return SpatialProfile(
         image_shape=(int(height), int(width)),
         n_pixels_acquired=n_pixels_acquired,
@@ -83,4 +90,8 @@ def compute_spatial_profile(dm: Any) -> SpatialProfile:
         },
         pixel_size_um=(pixel_size_x, pixel_size_y),
         physical_extent_mm=(extent_x_mm, extent_y_mm),
+        duplicate_coordinates=n_pixels_acquired - int(unique_xy),
+        z_levels=z_levels,
+        coordinate_base=0 if min(x_min, y_min) == 0 else 1,
+        bounding_box_fill=round(unique_xy / box_area, 4) if box_area > 0 else None,
     )
