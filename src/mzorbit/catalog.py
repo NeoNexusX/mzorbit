@@ -531,7 +531,7 @@ PPM_TOL = ParamSpec(
     "ppm_tol",
     float,
     default=50.0,
-    summary="ppm tolerance that flags each nearest match as within_tol (treat as present); does not gate matching - nearest peak always taken (default 100).",
+    summary="ppm tolerance that flags each nearest match as within_tol (treat as present); does not gate matching - nearest peak always taken (default 50).",
 )
 
 TOOL_CATALOG: tuple[ToolSpec, ...] = (

@@ -173,7 +173,7 @@ def annotate_adducts(
     polarity: str = "auto",
     ion_source: str | None = None,
     imzml_path: str | None = None,
-    ppm_tol: float = 100.0,
+    ppm_tol: float = 50.0,
     sample_size: int = 100,
 ) -> ToolResult:
     """Compute adduct m/z for compounds and match them to a centroid dataset.
@@ -190,7 +190,7 @@ def annotate_adducts(
             matched to the nearest real peak and the closest adduct is chosen —
             the nearest peak is always taken, even beyond ppm_tol.
         ppm_tol: ppm tolerance used only to flag whether each nearest match is
-            within tolerance (within_tol); it does not gate matching (default 100).
+            within tolerance (within_tol); it does not gate matching (default 50).
             Treat within_tol matches as present in the dataset; beyond ppm_tol the
             nearest peak is still returned but the compound is likely absent.
         sample_size: Spectra sampled to pool observed peaks (per-spectrum data).

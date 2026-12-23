@@ -99,7 +99,7 @@ def annotate_compound(
     neutral_mass: float,
     adducts: Sequence[Adduct],
     observed_mz: np.ndarray | None = None,
-    ppm_tol: float = 100.0,
+    ppm_tol: float = 50.0,
 ) -> CompoundAnnotation:
     """Compute each adduct's m/z; match to nearest observed peak; pick the best."""
     hits: list[AdductHit] = []
