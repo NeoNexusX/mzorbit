@@ -530,7 +530,7 @@ IMZML_OPTIONAL = ParamSpec(
 PPM_TOL = ParamSpec(
     "ppm_tol",
     float,
-    default=100.0,
+    default=50.0,
     summary="ppm tolerance that flags each nearest match as within_tol (treat as present); does not gate matching - nearest peak always taken (default 100).",
 )
 
